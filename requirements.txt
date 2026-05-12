@@ -1,0 +1,5 @@
+streamlit
+mercadopago
+reportlab
+flask
+requests
