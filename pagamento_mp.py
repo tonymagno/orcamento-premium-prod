@@ -1,64 +1,68 @@
-import mercadopago
 import os
 import streamlit as st
+import mercadopago
 
-# ==========================================
-# TOKEN MERCADO PAGO
-# ==========================================
+def criar_pagamento(usuario, valor=1.00):
+    access_token = os.getenv("MP_ACCESS_TOKEN", "").strip()
+    webhook_url = os.getenv("WEBHOOK_URL", "").strip()
+    base_url = os.getenv("RENDER_EXTERNAL_URL", "").strip()
 
-ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
+    if not access_token:
+        st.error("MP_ACCESS_TOKEN não encontrado.")
+        return None
 
-sdk = mercadopago.SDK(ACCESS_TOKEN)
+    if not webhook_url:
+        st.error("WEBHOOK_URL não encontrado.")
+        return None
 
+    if not base_url:
+        st.error("RENDER_EXTERNAL_URL não encontrado.")
+        return None
 
-# ==========================================
-# CRIAR PAGAMENTO
-# ==========================================
+    sdk = mercadopago.SDK(access_token)
 
-def criar_pagamento(usuario):
+    preference_data = {
+        "items": [
+            {
+                "title": f"Acesso Premium - {usuario}",
+                "quantity": 1,
+                "currency_id": "BRL",
+                "unit_price": float(valor),
+            }
+        ],
+        "external_reference": usuario,
+        "notification_url": webhook_url,
+        "back_urls": {
+            "success": base_url,
+            "failure": base_url,
+            "pending": base_url,
+        },
+        "auto_return": "approved",
+        "payment_methods": {
+            "excluded_payment_types": [],
+            "installments": 12,
+            "default_installments": 1,
+        },
+    }
 
     try:
+        response = sdk.preference().create(preference_data)
 
-        preference_data = {
-            "items": [
-                {
-                    "title": f"Acesso Premium - {usuario}",
-                    "quantity": 1,
-                    "currency_id": "BRL",
-                    "unit_price": 1.00
-                }
-            ],
+        print("MP RESPONSE:", response)
 
-            # USUÁRIO QUE SERÁ ATIVADO
-            "external_reference": usuario,
+        preference = response.get("response", {})
+        init_point = preference.get("init_point")
+        sandbox_init_point = preference.get("sandbox_init_point")
 
-            # WEBHOOK
-            "notification_url": "https://orcamento-premium.onrender.com/webhook",
+        if init_point:
+            return init_point
 
-            # REDIRECIONAMENTO
-            "back_urls": {
-                "success": "https://orcamento-premium.onrender.com",
-                "failure": "https://orcamento-premium.onrender.com",
-                "pending": "https://orcamento-premium.onrender.com"
-            },
+        if sandbox_init_point:
+            return sandbox_init_point
 
-            "auto_return": "approved",
+        st.error(f"Mercado Pago não retornou init_point. Resposta: {preference}")
+        return None
 
-            # PIX
-            "payment_methods": {
-                "excluded_payment_types": [],
-                "installments": 1
-            }
-        }
-
-        preference_response = sdk.preference().create(preference_data)
-
-        preference = preference_response["response"]
-
-        return preference["init_point"]
-
-    except Exception as erro:
-
-        st.error(f"Erro Mercado Pago: {erro}")
-
+    except Exception as e:
+        st.error(f"Erro Mercado Pago: {e}")
         return None
