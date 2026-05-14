@@ -1,5 +1,6 @@
-fastapi
-uvicorn
 streamlit
 mercadopago
 requests
+fastapi
+uvicorn
+reportlab
