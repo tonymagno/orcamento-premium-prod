@@ -2,26 +2,19 @@ import os
 import mercadopago
 import streamlit as st
 
+# ==========================================================
+# CONFIG MERCADO PAGO
+# ==========================================================
 
-BASE_URL = "https://orcamento-premium.onrender.com"
+MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
 
+sdk = mercadopago.SDK(MP_ACCESS_TOKEN)
 
-def criar_pagamento(usuario: str) -> str:
-    """
-    Cria preferência de pagamento Mercado Pago PRODUÇÃO
-    """
+# ==========================================================
+# CRIAR PAGAMENTO
+# ==========================================================
 
-    token = (
-        os.getenv("MP_ACCESS_TOKEN", "").strip()
-        or st.secrets.get("MP_ACCESS_TOKEN", "").strip()
-    )
-
-    if not token:
-        raise RuntimeError(
-            "MP_ACCESS_TOKEN não encontrado nas variáveis de ambiente."
-        )
-
-    sdk = mercadopago.SDK(token)
+def criar_pagamento(usuario, valor=1.00):
 
     preference_data = {
         "items": [
@@ -29,53 +22,65 @@ def criar_pagamento(usuario: str) -> str:
                 "title": f"Acesso Premium - {usuario}",
                 "quantity": 1,
                 "currency_id": "BRL",
-                "unit_price": 1.00,
+                "unit_price": float(valor)
             }
         ],
 
-        "external_reference": usuario,
+        "payer": {
+            "name": usuario,
+            "email": "comprador@email.com"
+        },
 
-        "binary_mode": True,
+        # ==================================================
+        # MÉTODOS DE PAGAMENTO
+        # ==================================================
+
+        "payment_methods": {
+            "excluded_payment_types": [],
+            "excluded_payment_methods": [],
+            "installments": 12,
+            "default_installments": 1
+        },
+
+        # ==================================================
+        # RETORNO
+        # ==================================================
 
         "back_urls": {
-            "success": f"{BASE_URL}",
-            "failure": f"{BASE_URL}",
-            "pending": f"{BASE_URL}",
+            "success": "https://orcamento-premium.onrender.com",
+            "failure": "https://orcamento-premium.onrender.com",
+            "pending": "https://orcamento-premium.onrender.com"
         },
 
         "auto_return": "approved",
 
-        "notification_url": f"{BASE_URL}/webhook/mercadopago",
+        # ==================================================
+        # WEBHOOK
+        # ==================================================
 
-        "expires": False,
+        "notification_url": "https://orcamento-premium.onrender.com/webhook",
+
+        # ==================================================
+        # CONFIG EXTRA
+        # ==================================================
+
+        "binary_mode": True,
+
+        "statement_descriptor": "KARINE LASHES",
+
+        "external_reference": usuario
     }
 
     try:
-        response = sdk.preference().create(preference_data)
 
-        status_code = response.get("status")
-        body = response.get("response", {})
+        preference_response = sdk.preference().create(preference_data)
 
-        print("\n========================")
-        print("STATUS:", status_code)
-        print("MERCADO PAGO RESPONSE:")
-        print(body)
-        print("========================\n")
+        preference = preference_response["response"]
 
-        if status_code not in (200, 201):
-            raise RuntimeError(
-                f"Erro Mercado Pago ({status_code}): {body}"
-            )
+        return preference["init_point"]
 
-        # PRODUÇÃO REAL
-        checkout_url = body.get("init_point")
+    except Exception as erro:
 
-        if not checkout_url:
-            raise RuntimeError(
-                "Mercado Pago não retornou init_point."
-            )
+        st.error(f"Erro Mercado Pago: {erro}")
 
-        return checkout_url
-
-    except Exception as e:
-        raise RuntimeError(f"Erro ao criar pagamento: {e}")
+        return None
