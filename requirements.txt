@@ -1,6 +1,6 @@
-streamlit
-fastapi
-uvicorn
+flask
 mercadopago
+streamlit
 reportlab
-requests
+pandas
+openpyxl
