@@ -1,9 +1,8 @@
 import os
 import mercadopago
-import streamlit as st
 
 # ==========================================================
-# CONFIG MERCADO PAGO
+# TOKEN PRODUÇÃO
 # ==========================================================
 
 MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
@@ -11,40 +10,38 @@ MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
 sdk = mercadopago.SDK(MP_ACCESS_TOKEN)
 
 # ==========================================================
-# CRIAR PAGAMENTO
+# CRIAR LINK PAGAMENTO
 # ==========================================================
 
-def criar_pagamento(usuario, valor=1.00):
+def criar_pagamento(usuario):
 
     preference_data = {
+
         "items": [
             {
+                "id": "premium001",
                 "title": f"Acesso Premium - {usuario}",
+                "description": "Plano Premium Sistema de Orçamento",
                 "quantity": 1,
                 "currency_id": "BRL",
-                "unit_price": float(valor)
+                "unit_price": 1.00
             }
         ],
 
         "payer": {
             "name": usuario,
-            "email": "comprador@email.com"
+            "surname": "Premium",
+            "email": "comprador@email.com.br"
         },
 
-        # ==================================================
-        # MÉTODOS DE PAGAMENTO
-        # ==================================================
-
         "payment_methods": {
-            "excluded_payment_types": [],
             "excluded_payment_methods": [],
+            "excluded_payment_types": [],
             "installments": 12,
             "default_installments": 1
         },
 
-        # ==================================================
-        # RETORNO
-        # ==================================================
+        "binary_mode": True,
 
         "back_urls": {
             "success": "https://orcamento-premium.onrender.com",
@@ -54,21 +51,11 @@ def criar_pagamento(usuario, valor=1.00):
 
         "auto_return": "approved",
 
-        # ==================================================
-        # WEBHOOK
-        # ==================================================
-
         "notification_url": "https://orcamento-premium.onrender.com/webhook",
 
-        # ==================================================
-        # CONFIG EXTRA
-        # ==================================================
+        "external_reference": usuario,
 
-        "binary_mode": True,
-
-        "statement_descriptor": "KARINE LASHES",
-
-        "external_reference": usuario
+        "statement_descriptor": "KARINELASHES"
     }
 
     try:
@@ -81,6 +68,7 @@ def criar_pagamento(usuario, valor=1.00):
 
     except Exception as erro:
 
-        st.error(f"Erro Mercado Pago: {erro}")
+        print("ERRO MERCADO PAGO:")
+        print(erro)
 
         return None
