@@ -1,99 +1,110 @@
-from fastapi import FastAPI, Request
-import sqlite3
-import json
+from flask import Flask, request, jsonify
 import mercadopago
+import sqlite3
 import os
 
-app = FastAPI()
+# ==========================================
+# FLASK
+# ==========================================
 
-# TOKEN DO MERCADO PAGO
+app = Flask(__name__)
+
+# ==========================================
+# MERCADO PAGO
+# ==========================================
+
 ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
 
 sdk = mercadopago.SDK(ACCESS_TOKEN)
 
+# ==========================================
+# WEBHOOK TESTE
+# ==========================================
 
-# =========================
-# FUNÇÃO ATIVAR USUÁRIO
-# =========================
-def ativar_usuario(username):
-
-    conn = sqlite3.connect("usuarios.db")
-    cursor = conn.cursor()
-
-    try:
-        cursor.execute("""
-            UPDATE usuarios
-            SET premium = 1
-            WHERE username = ?
-        """, (username,))
-
-        conn.commit()
-
-        print(f"✅ Usuário ativado: {username}")
-
-    except Exception as erro:
-        print(f"❌ Erro ao ativar usuário: {erro}")
-
-    finally:
-        conn.close()
+@app.route("/", methods=["GET"])
+def home():
+    return jsonify({"status": "Webhook online"})
 
 
-# =========================
+# ==========================================
 # WEBHOOK MERCADO PAGO
-# =========================
-@app.post("/webhook")
-async def webhook(request: Request):
+# ==========================================
+
+@app.route("/webhook", methods=["POST"])
+def webhook():
 
     try:
 
-        body = await request.json()
+        data = request.json
 
-        print("📩 WEBHOOK RECEBIDO:")
-        print(json.dumps(body, indent=4))
+        print("WEBHOOK RECEBIDO:")
+        print(data)
 
-        # TIPO DO EVENTO
-        tipo = body.get("type")
+        # ==========================================
+        # PEGA O ID DO PAGAMENTO
+        # ==========================================
 
-        if tipo == "payment":
+        payment_id = data.get("data", {}).get("id")
 
-            payment_id = body["data"]["id"]
+        if not payment_id:
+            return jsonify({"erro": "Pagamento sem ID"}), 400
 
-            print(f"💰 Payment ID: {payment_id}")
+        # ==========================================
+        # CONSULTA PAGAMENTO
+        # ==========================================
 
-            pagamento = sdk.payment().get(payment_id)
+        payment_info = sdk.payment().get(payment_id)
 
-            dados = pagamento["response"]
+        payment = payment_info["response"]
 
-            status = dados.get("status")
+        print("PAGAMENTO:")
+        print(payment)
 
-            print(f"📌 Status pagamento: {status}")
+        status = payment.get("status")
 
-            # PAGAMENTO APROVADO
-            if status == "approved":
+        # ==========================================
+        # PAGAMENTO APROVADO
+        # ==========================================
 
-                external_reference = dados.get("external_reference")
+        if status == "approved":
 
-                print(f"👤 Usuário pagamento: {external_reference}")
+            usuario = payment.get("external_reference")
 
-                if external_reference:
-                    ativar_usuario(external_reference)
+            print(f"USUARIO: {usuario}")
 
-        return {"status": "ok"}
+            if usuario:
+
+                conn = sqlite3.connect("usuarios.db")
+
+                cursor = conn.cursor()
+
+                cursor.execute("""
+                    UPDATE usuarios
+                    SET premium = 1
+                    WHERE usuario = ?
+                """, (usuario,))
+
+                conn.commit()
+
+                conn.close()
+
+                print(f"USUARIO PREMIUM ATIVADO: {usuario}")
+
+        return jsonify({"status": "ok"}), 200
 
     except Exception as erro:
 
-        print(f"❌ ERRO WEBHOOK: {erro}")
+        print(f"ERRO WEBHOOK: {erro}")
 
-        return {
-            "erro": str(erro)
-        }
+        return jsonify({"erro": str(erro)}), 500
 
 
-# =========================
-# ROTA TESTE
-# =========================
-@app.get("/")
-async def home():
-    return {
-        "status": "Webhook online"
-    }
+# ==========================================
+# START
+# ==========================================
+
+if __name__ == "__main__":
+
+    port = int(os.environ.get("PORT", 10000))
+
+    app.run(host="0.0.0.0", port=port)
