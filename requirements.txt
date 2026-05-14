@@ -1,6 +1,7 @@
+streamlit
 flask
 mercadopago
-streamlit
+requests
 reportlab
 pandas
 openpyxl
