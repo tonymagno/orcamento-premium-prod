@@ -1,6 +1,6 @@
 streamlit
-mercadopago
-requests
 fastapi
 uvicorn
+mercadopago
 reportlab
+requests
