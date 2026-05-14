@@ -1,46 +1,99 @@
 from fastapi import FastAPI, Request
+import sqlite3
+import json
 import mercadopago
 import os
 
-from billing import ativar_plano
-
 app = FastAPI()
 
-sdk = mercadopago.SDK(os.getenv("MP_ACCESS_TOKEN"))
+# TOKEN DO MERCADO PAGO
+ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
+
+sdk = mercadopago.SDK(ACCESS_TOKEN)
 
 
-@app.post("/webhook")
-async def mercado_pago_webhook(request: Request):
+# =========================
+# FUNÇÃO ATIVAR USUÁRIO
+# =========================
+def ativar_usuario(username):
+
+    conn = sqlite3.connect("usuarios.db")
+    cursor = conn.cursor()
 
     try:
-        data = await request.json()
+        cursor.execute("""
+            UPDATE usuarios
+            SET premium = 1
+            WHERE username = ?
+        """, (username,))
 
-        print("WEBHOOK RECEBIDO:")
-        print(data)
+        conn.commit()
 
-        if data.get("type") == "payment":
+        print(f"✅ Usuário ativado: {username}")
 
-            payment_id = data["data"]["id"]
+    except Exception as erro:
+        print(f"❌ Erro ao ativar usuário: {erro}")
 
-            payment_info = sdk.payment().get(payment_id)
+    finally:
+        conn.close()
 
-            payment = payment_info["response"]
 
-            status = payment.get("status")
+# =========================
+# WEBHOOK MERCADO PAGO
+# =========================
+@app.post("/webhook")
+async def webhook(request: Request):
 
-            external_reference = payment.get("external_reference")
+    try:
 
-            print("STATUS:", status)
-            print("USUARIO:", external_reference)
+        body = await request.json()
 
+        print("📩 WEBHOOK RECEBIDO:")
+        print(json.dumps(body, indent=4))
+
+        # TIPO DO EVENTO
+        tipo = body.get("type")
+
+        if tipo == "payment":
+
+            payment_id = body["data"]["id"]
+
+            print(f"💰 Payment ID: {payment_id}")
+
+            pagamento = sdk.payment().get(payment_id)
+
+            dados = pagamento["response"]
+
+            status = dados.get("status")
+
+            print(f"📌 Status pagamento: {status}")
+
+            # PAGAMENTO APROVADO
             if status == "approved":
 
-                ativar_plano(external_reference, dias=30)
+                external_reference = dados.get("external_reference")
 
-                print(f"Plano ativado para {external_reference}")
+                print(f"👤 Usuário pagamento: {external_reference}")
+
+                if external_reference:
+                    ativar_usuario(external_reference)
 
         return {"status": "ok"}
 
-    except Exception as e:
-        print("ERRO WEBHOOK:", e)
-        return {"erro": str(e)}
+    except Exception as erro:
+
+        print(f"❌ ERRO WEBHOOK: {erro}")
+
+        return {
+            "erro": str(erro)
+        }
+
+
+# =========================
+# ROTA TESTE
+# =========================
+@app.get("/")
+async def home():
+    return {
+        "status": "Webhook online"
+    }
