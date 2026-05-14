@@ -1,110 +1,73 @@
 from flask import Flask, request, jsonify
-import mercadopago
-import sqlite3
 import os
+import mercadopago
 
-# ==========================================
-# FLASK
-# ==========================================
+from billing import ativar_plano
 
 app = Flask(__name__)
 
-# ==========================================
-# MERCADO PAGO
-# ==========================================
-
-ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
-
+ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN", "").strip()
 sdk = mercadopago.SDK(ACCESS_TOKEN)
 
-# ==========================================
-# WEBHOOK TESTE
-# ==========================================
 
 @app.route("/", methods=["GET"])
 def home():
-    return jsonify({"status": "Webhook online"})
+    return jsonify({"status": "Webhook online"}), 200
 
 
-# ==========================================
-# WEBHOOK MERCADO PAGO
-# ==========================================
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({"status": "ok"}), 200
+
+
+def extrair_payment_id():
+    payload = request.get_json(silent=True) or {}
+
+    payment_id = request.args.get("data.id") or request.args.get("id")
+
+    if not payment_id and isinstance(payload, dict):
+        payment_id = payload.get("data", {}).get("id") or payload.get("id")
+
+    return payment_id, payload
+
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
-
     try:
+        payment_id, payload = extrair_payment_id()
 
-        data = request.json
+        print("\n==============================")
+        print("WEBHOOK RECEBIDO")
+        print("ARGS:", dict(request.args))
+        print("PAYLOAD:", payload)
+        print("PAYMENT_ID:", payment_id)
+        print("==============================\n")
 
-        print("WEBHOOK RECEBIDO:")
-        print(data)
-
-        # ==========================================
-        # PEGA O ID DO PAGAMENTO
-        # ==========================================
-
-        payment_id = data.get("data", {}).get("id")
-
+        # Se não vier payment_id, apenas responde 200 para evitar retries.
         if not payment_id:
-            return jsonify({"erro": "Pagamento sem ID"}), 400
+            return jsonify({"ok": True, "msg": "sem payment_id"}), 200
 
-        # ==========================================
-        # CONSULTA PAGAMENTO
-        # ==========================================
-
+        # Mercado Pago pode mandar payment_id como string
         payment_info = sdk.payment().get(payment_id)
-
-        payment = payment_info["response"]
-
-        print("PAGAMENTO:")
-        print(payment)
+        payment = payment_info.get("response", {})
 
         status = payment.get("status")
+        external_reference = payment.get("external_reference")
 
-        # ==========================================
-        # PAGAMENTO APROVADO
-        # ==========================================
+        print("STATUS:", status)
+        print("EXTERNAL_REFERENCE:", external_reference)
 
-        if status == "approved":
+        if status == "approved" and external_reference:
+            ativar_plano(external_reference, dias=30)
+            print(f"USUÁRIO ATIVADO: {external_reference}")
 
-            usuario = payment.get("external_reference")
+        return jsonify({"ok": True}), 200
 
-            print(f"USUARIO: {usuario}")
+    except Exception as e:
+        print("ERRO WEBHOOK:", e)
+        return jsonify({"ok": False, "erro": str(e)}), 200
 
-            if usuario:
-
-                conn = sqlite3.connect("usuarios.db")
-
-                cursor = conn.cursor()
-
-                cursor.execute("""
-                    UPDATE usuarios
-                    SET premium = 1
-                    WHERE usuario = ?
-                """, (usuario,))
-
-                conn.commit()
-
-                conn.close()
-
-                print(f"USUARIO PREMIUM ATIVADO: {usuario}")
-
-        return jsonify({"status": "ok"}), 200
-
-    except Exception as erro:
-
-        print(f"ERRO WEBHOOK: {erro}")
-
-        return jsonify({"erro": str(erro)}), 500
-
-
-# ==========================================
-# START
-# ==========================================
 
 if __name__ == "__main__":
-
-    port = int(os.environ.get("PORT", 10000))
-
+    port = int(os.getenv("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
