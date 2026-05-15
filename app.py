@@ -202,11 +202,14 @@ def render_login():
                 st.session_state.payment_url = ""
                 st.session_state.services = []
                 st.session_state.last_quote = None
+
                 st.success("Login efetuado com sucesso!")
-                st.experimental_rerun()
+
+                # Força tela a atualizar sem experimental_rerun
+                st.session_state["refresh"] = not st.session_state.get("refresh", False)
+
             else:
                 st.error("Usuário ou senha incorretos.")
-    st.stop()
 
 
 # =====================================================
