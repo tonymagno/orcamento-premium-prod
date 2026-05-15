@@ -1,7 +1,7 @@
-streamlit
 flask
+psycopg2-binary
 mercadopago
-requests
+streamlit
 reportlab
 pandas
 openpyxl
