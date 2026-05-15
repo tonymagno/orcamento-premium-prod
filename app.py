@@ -14,7 +14,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from billing import ativar_plano, expirar_plano, verificar_acesso
 from db import create_user, get_quotes, get_user, init_db, login_user, save_quote
-from pagamento_mp import criar_pagamento  # Deve retornar URL do checkout
+from pagamento_mp import mostrar_botao_pagamento # Deve retornar URL do checkout
 
 # =====================================================
 # CONFIGURAÇÃO
