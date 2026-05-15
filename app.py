@@ -61,6 +61,9 @@ def init_state() -> None:
 
 init_state()
 
+if "user" in st.query_params and st.query_params["user"]:
+    st.session_state.logged = True
+    st.session_state.user = st.query_params["user"]
 
 # =====================================================
 # FUNÇÕES AUXILIARES
@@ -203,9 +206,9 @@ def render_premium_app() -> None:
     st.markdown(f"<h1>Sistema de Orçamento Premium</h1>", unsafe_allow_html=True)
 
     if st.button("Sair"):
-        st.session_state.logged = False
-        st.session_state.user = ""
-        st.experimental_rerun()
+       st.session_state.logged = False
+       st.session_state.user = ""
+       st.query_params.clear()
 
     left, right = st.columns([1.35, 1], gap="large")
 
