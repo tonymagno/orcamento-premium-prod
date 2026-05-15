@@ -1,4 +1,4 @@
-# app.py
+# app.py completo
 import re
 from datetime import datetime
 from io import BytesIO
@@ -15,15 +15,15 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from billing import ativar_plano, expirar_plano, verificar_acesso
 from db import create_user, get_quotes, get_user, init_db, login_user, save_quote
-from pagamento_mp import criar_pagamento, mostrar_botao_pagamento
+from pagamento_mp import mostrar_botao_pagamento
 
 # =====================================================
-# CONFIG
+# CONFIGURAÇÃO INICIAL
 # =====================================================
 st.set_page_config(
     page_title="Sistema de Orçamento Premium",
     page_icon="💼",
-    layout="wide",
+    layout="wide"
 )
 
 init_db()
@@ -35,7 +35,6 @@ def init_state():
     defaults = {
         "logged": False,
         "user": "",
-        "payment_url": "",
         "services": [],
         "last_quote": None,
         "auth_mode": "Entrar",
@@ -47,18 +46,17 @@ def init_state():
         "service_price": 0.0,
         "discount": 0.0,
         "extra_fee": 0.0,
-        "clear_service_form": False,
     }
-    for key, value in defaults.items():
-        if key not in st.session_state:
-            st.session_state[key] = value
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
 
 init_state()
 
 # =====================================================
 # HELPERS
 # =====================================================
-def format_brl(value: float) -> str:
+def format_brl(value):
     try:
         return f"R$ {float(value):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     except:
@@ -71,19 +69,15 @@ def sanitize_filename(value: str) -> str:
     value = re.sub(r"[^a-zA-Z0-9_-]+", "_", (value or "").strip())
     return value.strip("_") or "orcamento"
 
-def calcular_total(services: list, desconto: float, taxa_extra: float):
+def calcular_total(services, desconto, taxa_extra):
     subtotal = sum(float(item["quantidade"]) * float(item["preco_unitario"]) for item in services)
     total = max(subtotal - float(desconto) + float(taxa_extra), 0.0)
     return subtotal, total
 
-def gerar_mensagem_whatsapp(quote: dict) -> str:
+def gerar_mensagem_whatsapp(quote):
     linhas = [
-        "*ORÇAMENTO PREMIUM*",
-        "",
-        f"Negócio: {quote['business_name']}",
-        f"Cliente: {quote['client_name']}",
-        "",
-        "Serviços:",
+        "*ORÇAMENTO PREMIUM*", "", f"Negócio: {quote['business_name']}",
+        f"Cliente: {quote['client_name']}", "", "Serviços:"
     ]
     for item in quote["services"]:
         total_item = float(item["quantidade"]) * float(item["preco_unitario"])
@@ -91,25 +85,22 @@ def gerar_mensagem_whatsapp(quote: dict) -> str:
             f"- {item['servico']} | Qtd: {item['quantidade']} | "
             f"{format_brl(item['preco_unitario'])} | {format_brl(total_item)}"
         )
-    linhas.extend(
-        [
-            "",
-            f"Subtotal: {format_brl(quote['subtotal'])}",
-            f"Desconto: {format_brl(quote['discount'])}",
-            f"Taxa extra: {format_brl(quote['extra_fee'])}",
-            f"TOTAL: {format_brl(quote['total'])}",
-        ]
-    )
+    linhas.extend([
+        "", f"Subtotal: {format_brl(quote['subtotal'])}",
+        f"Desconto: {format_brl(quote['discount'])}",
+        f"Taxa extra: {format_brl(quote['extra_fee'])}",
+        f"TOTAL: {format_brl(quote['total'])}"
+    ])
     return "\n".join(linhas)
 
-def gerar_link_whatsapp(quote: dict) -> str:
+def gerar_link_whatsapp(quote):
     numero = sanitize_whatsapp(quote.get("whatsapp", ""))
     if not numero:
         return ""
     mensagem = gerar_mensagem_whatsapp(quote)
     return f"https://wa.me/{numero}?text={url_quote(mensagem)}"
 
-def gerar_pdf_bytes(quote: dict) -> bytes:
+def gerar_pdf_bytes(quote):
     buffer = BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=A4,
                             rightMargin=18*mm, leftMargin=18*mm,
@@ -126,17 +117,14 @@ def gerar_pdf_bytes(quote: dict) -> bytes:
     normal_style = ParagraphStyle("NormalPremium", parent=styles["BodyText"],
                                   fontName="Helvetica", fontSize=9,
                                   leading=12, textColor=colors.HexColor("#111827"))
-
-    story = []
-    story.append(Paragraph("ORÇAMENTO PREMIUM", title_style))
-    story.append(Paragraph("Documento gerado automaticamente pelo sistema.", subtitle_style))
-    story.append(Spacer(1, 6))
-    story.append(Paragraph(f"<b>Negócio:</b> {escape(quote['business_name'])}", normal_style))
-    story.append(Paragraph(f"<b>Cliente:</b> {escape(quote['client_name'])}", normal_style))
-    story.append(Paragraph(f"<b>WhatsApp:</b> {escape(quote['whatsapp'])}", normal_style))
-    story.append(Paragraph(f"<b>Data:</b> {escape(quote['created_at'])}", normal_style))
-    story.append(Spacer(1, 10))
-
+    story = [Paragraph("ORÇAMENTO PREMIUM", title_style),
+             Paragraph("Documento gerado automaticamente pelo sistema.", subtitle_style),
+             Spacer(1, 6),
+             Paragraph(f"<b>Negócio:</b> {escape(quote['business_name'])}", normal_style),
+             Paragraph(f"<b>Cliente:</b> {escape(quote['client_name'])}", normal_style),
+             Paragraph(f"<b>WhatsApp:</b> {escape(quote['whatsapp'])}", normal_style),
+             Paragraph(f"<b>Data:</b> {escape(quote['created_at'])}", normal_style),
+             Spacer(1, 10)]
     table_data = [[Paragraph("<b>Serviço</b>", normal_style),
                    Paragraph("<b>Qtd</b>", normal_style),
                    Paragraph("<b>Preço unit.</b>", normal_style),
@@ -188,13 +176,12 @@ def gerar_pdf_bytes(quote: dict) -> bytes:
     return pdf_bytes
 
 # =====================================================
-# LOGIN E PAYWALL
+# LOGIN
 # =====================================================
 def render_login():
     st.title("Sistema de Orçamento Premium")
     st.subheader("Área de acesso")
     st.session_state.auth_mode = st.radio("Acesso", ["Entrar", "Cadastrar"], horizontal=True)
-
     username = st.text_input("Usuário", key="login_username")
     password = st.text_input("Senha", type="password", key="login_password")
 
@@ -224,7 +211,6 @@ def render_login():
 def render_paywall():
     user = st.session_state.user
     access_ok = verificar_acesso(user)
-
     st.subheader("🔒 Acesso Premium")
     st.write("Seu acesso está bloqueado." if not access_ok else "Plano ativo!")
 
@@ -240,16 +226,83 @@ def render_paywall():
                 st.error("Código inválido.")
     with col2:
         mostrar_botao_pagamento(user)
-
     st.stop()
 
 # =====================================================
-# FLUXO PREMIUM
+# PREMIUM APP
 # =====================================================
 def render_premium_app():
-    user = st.session_state.user
-    st.header(f"Bem-vindo {user}!")
+    st.header(f"Bem-vindo {st.session_state.user}!")
     st.subheader("Gerencie seus orçamentos aqui.")
 
-    # Adicionar serviços, gerar PDF e WhatsApp
-    # (mesmo código de antes para formulário, cálculo e download)
+    # FORMULÁRIO DE SERVIÇOS
+    st.subheader("Adicionar serviço")
+    st.text_input("Descrição do serviço", key="service_desc")
+    st.number_input("Quantidade", min_value=1, step=1, key="service_qty")
+    st.number_input("Preço unitário", min_value=0.0, step=10.0, key="service_price")
+
+    if st.button("➕ Adicionar serviço"):
+        if st.session_state.service_desc.strip():
+            st.session_state.services.append({
+                "servico": st.session_state.service_desc.strip(),
+                "quantidade": int(st.session_state.service_qty),
+                "preco_unitario": float(st.session_state.service_price)
+            })
+            st.session_state.service_desc = ""
+            st.session_state.service_qty = 1
+            st.session_state.service_price = 0.0
+        else:
+            st.error("Informe a descrição do serviço.")
+
+    # LISTAR SERVIÇOS
+    st.subheader("Serviços adicionados")
+    if st.session_state.services:
+        for idx, item in enumerate(st.session_state.services):
+            st.write(f"{item['servico']} | Qtd: {item['quantidade']} | {format_brl(item['preco_unitario'])}")
+    else:
+        st.info("Nenhum serviço adicionado ainda.")
+
+    # CÁLCULO
+    st.subheader("Cálculo")
+    desconto = st.number_input("Desconto", min_value=0.0, step=1.0, key="discount")
+    taxa_extra = st.number_input("Taxa extra", min_value=0.0, step=1.0, key="extra_fee")
+    subtotal, total = calcular_total(st.session_state.services, desconto, taxa_extra)
+    st.write(f"Subtotal: {format_brl(subtotal)}")
+    st.write(f"Total: {format_brl(total)}")
+
+    # GERAR ORÇAMENTO
+    if st.button("📄 Gerar orçamento"):
+        last_quote = {
+            "business_name": st.session_state.business_name,
+            "client_name": st.session_state.client_name,
+            "whatsapp": st.session_state.whatsapp,
+            "services": st.session_state.services.copy(),
+            "discount": desconto,
+            "extra_fee": taxa_extra,
+            "subtotal": subtotal,
+            "total": total,
+            "created_at": datetime.now().isoformat(timespec="seconds")
+        }
+        st.session_state.last_quote = last_quote
+        save_quote(st.session_state.user, st.session_state.client_name, total)
+        st.success("Orçamento gerado com sucesso!")
+
+    # DOWNLOAD PDF e LINK WHATSAPP
+    if st.session_state.last_quote:
+        quote = st.session_state.last_quote
+        pdf_bytes = gerar_pdf_bytes(quote)
+        pdf_name = f"orcamento_{sanitize_filename(quote['client_name'])}_{sanitize_filename(quote['created_at'])}.pdf"
+        st.download_button("📥 Baixar PDF", data=pdf_bytes, file_name=pdf_name, mime="application/pdf")
+        wa_link = gerar_link_whatsapp(quote)
+        if wa_link:
+            st.markdown(f"[📲 Enviar via WhatsApp]({wa_link})", unsafe_allow_html=True)
+
+# =====================================================
+# MAIN
+# =====================================================
+if not st.session_state.logged:
+    render_login()
+elif not verificar_acesso(st.session_state.user):
+    render_paywall()
+else:
+    render_premium_app()
