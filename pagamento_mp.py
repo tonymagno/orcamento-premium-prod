@@ -1,3 +1,4 @@
+# pagamento_mp.py
 import os
 import mercadopago
 import streamlit as st
@@ -27,12 +28,13 @@ sdk = mercadopago.SDK(MP_ACCESS_TOKEN)
 # GERAR LINK DE PAGAMENTO
 # =========================================================
 
-def gerar_link_pagamento(usuario):
-
+def criar_pagamento(usuario: str) -> str | None:
+    """
+    Cria uma preferência de pagamento no Mercado Pago para o usuário informado
+    e retorna o link do checkout (init_point).
+    """
     try:
-
         preference_data = {
-
             "items": [
                 {
                     "title": f"Acesso Premium - {usuario}",
@@ -41,33 +43,22 @@ def gerar_link_pagamento(usuario):
                     "unit_price": 1.00
                 }
             ],
-
-            # IMPORTANTE PARA IDENTIFICAR O USUÁRIO
             "external_reference": usuario,
-
-            # WEBHOOK
             "notification_url": WEBHOOK_URL,
-
-            # URLS DE RETORNO
             "back_urls": {
                 "success": "https://orcamento-premium-prod.onrender.com",
                 "failure": "https://orcamento-premium-prod.onrender.com",
                 "pending": "https://orcamento-premium-prod.onrender.com"
             },
-
             "auto_return": "approved"
-
         }
 
-        # CRIAR PREFERÊNCIA
+        # Cria a preferência de pagamento
         preference_response = sdk.preference().create(preference_data)
-
-        # RESPONSE
         preference = preference_response.get("response", {})
 
-        # LINK PAGAMENTO
+        # Retorna o link do checkout
         init_point = preference.get("init_point")
-
         if not init_point:
             st.error("Erro Mercado Pago: init_point não encontrado.")
             return None
@@ -75,27 +66,22 @@ def gerar_link_pagamento(usuario):
         return init_point
 
     except Exception as e:
-        st.error(f"Erro Mercado Pago: {e}")
+        st.error(f"Erro ao criar pagamento: {e}")
         return None
 
 
 # =========================================================
-# MOSTRAR BOTÃO PAGAMENTO
+# BOTÃO DE PAGAMENTO
 # =========================================================
 
-def mostrar_botao_pagamento(usuario):
-
-    if st.button(
-        "💳 Comprar acesso premium",
-        use_container_width=True
-    ):
-
-        link_pagamento = gerar_link_pagamento(usuario)
-
+def mostrar_botao_pagamento(usuario: str) -> None:
+    """
+    Mostra um botão no Streamlit que gera o link do Mercado Pago para o usuário.
+    """
+    if st.button("💳 Comprar acesso premium", use_container_width=True):
+        link_pagamento = criar_pagamento(usuario)
         if link_pagamento:
-
             st.success("Checkout gerado com sucesso.")
-
             st.markdown(
                 f"""
                 <a href="{link_pagamento}" target="_blank">
