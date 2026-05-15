@@ -9,6 +9,10 @@ import psycopg2
 
 app = Flask(__name__)
 
+@app.route("/health")
+def health():
+    return "OK", 200
+
 MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
 DATABASE_URL = os.getenv("DATABASE_URL")
 
