@@ -41,7 +41,7 @@ def criar_tabela():
     cur.close()
     conn.close()
 
-criar_tabela()
+# criar_tabela()
 
 # =====================================================
 # WEBHOOK
