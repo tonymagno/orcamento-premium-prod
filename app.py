@@ -57,6 +57,14 @@ def init_state() -> None:
 
 
 init_state()
+    if "user" in st.query_params:
+
+        usuario_url = st.query_params["user"]
+
+        if usuario_url:
+
+            st.session_state.logged = True
+            st.session_state.user = usuario_url
 
 
 # =====================================================
@@ -371,10 +379,10 @@ def render_login():
                 <span class="gold">Premium</span>
             </h1>
 
-            <p>
+            <div style="color:#cbd5e1;font-size:18px;margin-top:10px;">
                 Plataforma profissional para orçamentos,
                 PDF e WhatsApp.
-            </p>
+        </div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -409,7 +417,8 @@ def render_login():
             if user:
                 st.session_state.logged = True
                 st.session_state.user = username
-                st.rerun()
+
+                st.query_params["user"] = username
             else:
                 st.error("Login inválido.")
 
