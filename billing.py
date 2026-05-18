@@ -1,85 +1,113 @@
 from datetime import datetime, timedelta
 
-from db import get_connection, get_user, init_db
+from db import (
+    activate_plan,
+    can_create_quote,
+    expire_plan,
+    get_admin_summary,
+    get_user,
+    increment_quote_usage,
+    init_db,
+    is_admin,
+    record_payment,
+    set_last_payment_id,
+    set_user_role,
+    update_subscription,
+    verify_plan_access,
+)
 
 
 def garantir_colunas_assinatura() -> None:
     init_db()
 
 
-def ativar_plano(username: str, dias: int = 30) -> bool:
-    username = (username or "").strip()
-    if not username:
-        return False
-
+def ativar_plano(username: str, dias: int = 30, monthly_limit: int = 30, plan_name: str = "mensal", payment_id: str | None = None) -> bool:
     garantir_colunas_assinatura()
-    expira_em = (datetime.now() + timedelta(days=dias)).isoformat(timespec="seconds")
-
-    conn = get_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        UPDATE users
-        SET premium = 1,
-            plan_expires = %s
-        WHERE username = %s
-        """,
-        (expira_em, username),
+    return activate_plan(
+        username=username,
+        plan_name=plan_name,
+        days=dias,
+        monthly_limit=monthly_limit,
+        payment_id=payment_id,
     )
-
-    conn.commit()
-    affected = cur.rowcount
-    cur.close()
-    conn.close()
-    return affected > 0
 
 
 def expirar_plano(username: str) -> bool:
-    username = (username or "").strip()
-    if not username:
-        return False
-
     garantir_colunas_assinatura()
-    passado = (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")
-
-    conn = get_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        UPDATE users
-        SET premium = 0,
-            plan_expires = %s
-        WHERE username = %s
-        """,
-        (passado, username),
-    )
-
-    conn.commit()
-    affected = cur.rowcount
-    cur.close()
-    conn.close()
-    return affected > 0
+    return expire_plan(username)
 
 
 def verificar_acesso(username: str) -> bool:
-    username = (username or "").strip()
-    if not username:
-        return False
-
     garantir_colunas_assinatura()
-    user = get_user(username)
-    if not user:
-        return False
+    return verify_plan_access(username)
 
-    premium = int(user.get("premium") or 0)
-    plan_expires = user.get("plan_expires")
 
-    if premium != 1 or not plan_expires:
-        return False
+def usuario_eh_admin(username: str) -> bool:
+    garantir_colunas_assinatura()
+    return is_admin(username)
 
-    try:
-        return datetime.fromisoformat(str(plan_expires)) > datetime.now()
-    except Exception:
-        return False
+
+def pode_criar_orcamento(username: str) -> bool:
+    garantir_colunas_assinatura()
+    return can_create_quote(username)
+
+
+def registrar_orcamento_usado(username: str) -> bool:
+    garantir_colunas_assinatura()
+    return increment_quote_usage(username)
+
+
+def registrar_pagamento(
+    username: str,
+    plan_name: str,
+    payment_id: str,
+    status: str,
+    amount: float,
+) -> bool:
+    garantir_colunas_assinatura()
+    return record_payment(
+        username=username,
+        plan_name=plan_name,
+        payment_id=payment_id,
+        status=status,
+        amount=amount,
+    )
+
+
+def tornar_admin(username: str) -> bool:
+    garantir_colunas_assinatura()
+    return set_user_role(username, "admin")
+
+
+def tornar_usuario_comum(username: str) -> bool:
+    garantir_colunas_assinatura()
+    return set_user_role(username, "user")
+
+
+def definir_assinatura(
+    username: str,
+    plan_name: str,
+    premium: int,
+    plan_expires: str | None,
+    monthly_limit: int,
+    payment_id: str | None = None,
+) -> bool:
+    garantir_colunas_assinatura()
+    return update_subscription(
+        username=username,
+        plan_name=plan_name,
+        premium=premium,
+        plan_expires=plan_expires,
+        monthly_limit=monthly_limit,
+        payment_id=payment_id,
+    )
+
+
+def registrar_ultimo_pagamento(username: str, payment_id: str) -> bool:
+    garantir_colunas_assinatura()
+    return set_last_payment_id(username, payment_id)
+
+
+def painel_admin() -> dict:
+    garantir_colunas_assinatura()
+    return get_admin_summary()
