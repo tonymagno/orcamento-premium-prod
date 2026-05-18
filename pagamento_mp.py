@@ -31,7 +31,7 @@ def criar_pagamento(usuario: str) -> str:
                 "title": f"Acesso Premium - {usuario}",
                 "quantity": 1,
                 "currency_id": "BRL",
-                "unit_price": 29.90,
+                "unit_price": 1.00,
             }
         ],
         "external_reference": usuario,
