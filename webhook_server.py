@@ -1,112 +1,102 @@
-from flask import Flask, request, jsonify
-import mercadopago
 import os
-import psycopg2
+from datetime import datetime, timedelta
 
-# =====================================================
-# CONFIG
-# =====================================================
+import mercadopago
+from flask import Flask, jsonify, request
+
+from db import get_connection, init_db, get_user
 
 app = Flask(__name__)
 
-@app.route("/health")
+MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN", "").strip()
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+
+init_db()
+
+if not MP_ACCESS_TOKEN:
+    print("AVISO: MP_ACCESS_TOKEN não definido no webhook.")
+    sdk = None
+else:
+    sdk = mercadopago.SDK(MP_ACCESS_TOKEN)
+
+
+@app.route("/health", methods=["GET"])
 def health():
     return "OK", 200
 
-MP_ACCESS_TOKEN = os.getenv("MP_ACCESS_TOKEN")
-DATABASE_URL = os.getenv("DATABASE_URL")
 
-sdk = mercadopago.SDK(MP_ACCESS_TOKEN)
+def liberar_usuario(usuario: str, dias: int = 30) -> bool:
+    usuario = (usuario or "").strip()
+    if not usuario:
+        return False
 
-# =====================================================
-# CONEXÃO BANCO
-# =====================================================
-
-def get_conn():
-    return psycopg2.connect(DATABASE_URL)
-
-# =====================================================
-# CRIAR TABELA
-# =====================================================
-
-def criar_tabela():
-    conn = get_conn()
+    conn = get_connection()
     cur = conn.cursor()
 
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS usuarios (
-            id SERIAL PRIMARY KEY,
-            usuario TEXT UNIQUE,
-            premium BOOLEAN DEFAULT FALSE
-        )
-    """)
+    expires_at = (datetime.now() + timedelta(days=dias)).isoformat(timespec="seconds")
+
+    cur.execute(
+        """
+        UPDATE users
+        SET premium = 1,
+            plan_expires = %s
+        WHERE username = %s
+        """,
+        (expires_at, usuario),
+    )
 
     conn.commit()
+    affected = cur.rowcount
     cur.close()
     conn.close()
+    return affected > 0
 
-# criar_tabela()
-
-# =====================================================
-# WEBHOOK
-# =====================================================
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
-
     try:
+        if sdk is None:
+            return jsonify({"erro": "MP_ACCESS_TOKEN ausente"}), 500
 
-        data_id = request.args.get("data.id")
+        payment_id = request.args.get("data.id") or request.args.get("id")
+        if not payment_id:
+            payload = request.get_json(silent=True) or {}
+            payment_id = (
+                payload.get("data", {}).get("id")
+                or payload.get("id")
+                or payload.get("data.id")
+            )
 
-        if not data_id:
+        if not payment_id:
             return jsonify({"erro": "payment id ausente"}), 400
 
-        pagamento = sdk.payment().get(data_id)
-        response = pagamento["response"]
+        pagamento = sdk.payment().get(payment_id)
+        response = pagamento.get("response", {})
 
         status = response.get("status")
-
         external_reference = response.get("external_reference")
 
+        print("PAYMENT ID:", payment_id)
         print("STATUS:", status)
         print("USUARIO:", external_reference)
 
-        # =================================================
-        # PAGAMENTO APROVADO
-        # =================================================
-
         if status == "approved" and external_reference:
-
-            conn = get_conn()
-            cur = conn.cursor()
-
-            cur.execute("""
-                INSERT INTO usuarios (usuario, premium)
-                VALUES (%s, TRUE)
-                ON CONFLICT (usuario)
-                DO UPDATE SET premium = TRUE
-            """, (external_reference,))
-
-            conn.commit()
-
-            cur.close()
-            conn.close()
-
-            print("USUÁRIO LIBERADO")
+            user = get_user(external_reference)
+            if user:
+                liberado = liberar_usuario(external_reference, dias=30)
+                if liberado:
+                    print("USUÁRIO LIBERADO:", external_reference)
+                else:
+                    print("NENHUMA LINHA ATUALIZADA PARA:", external_reference)
+            else:
+                print("USUÁRIO NÃO ENCONTRADO NO BANCO:", external_reference)
 
         return jsonify({"status": "ok"}), 200
 
     except Exception as e:
-
         print("ERRO WEBHOOK:", str(e))
+        return jsonify({"erro": str(e)}), 500
 
-        return jsonify({
-            "erro": str(e)
-        }), 500
-
-# =====================================================
-# START
-# =====================================================
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 10000))

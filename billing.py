@@ -1,25 +1,10 @@
 from datetime import datetime, timedelta
 
-from db import get_connection, init_db, get_user
+from db import get_connection, get_user, init_db
 
 
 def garantir_colunas_assinatura() -> None:
     init_db()
-
-    conn = get_connection()
-    cur = conn.cursor()
-
-    cur.execute("PRAGMA table_info(users)")
-    colunas = {row[1] for row in cur.fetchall()}
-
-    if "premium" not in colunas:
-        cur.execute("ALTER TABLE users ADD COLUMN premium INTEGER DEFAULT 0")
-
-    if "plan_expires" not in colunas:
-        cur.execute("ALTER TABLE users ADD COLUMN plan_expires TEXT")
-
-    conn.commit()
-    conn.close()
 
 
 def ativar_plano(username: str, dias: int = 30) -> bool:
@@ -28,7 +13,6 @@ def ativar_plano(username: str, dias: int = 30) -> bool:
         return False
 
     garantir_colunas_assinatura()
-
     expira_em = (datetime.now() + timedelta(days=dias)).isoformat(timespec="seconds")
 
     conn = get_connection()
@@ -38,14 +22,15 @@ def ativar_plano(username: str, dias: int = 30) -> bool:
         """
         UPDATE users
         SET premium = 1,
-            plan_expires = ?
-        WHERE username = ?
+            plan_expires = %s
+        WHERE username = %s
         """,
         (expira_em, username),
     )
 
     conn.commit()
     affected = cur.rowcount
+    cur.close()
     conn.close()
     return affected > 0
 
@@ -56,7 +41,6 @@ def expirar_plano(username: str) -> bool:
         return False
 
     garantir_colunas_assinatura()
-
     passado = (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")
 
     conn = get_connection()
@@ -66,14 +50,15 @@ def expirar_plano(username: str) -> bool:
         """
         UPDATE users
         SET premium = 0,
-            plan_expires = ?
-        WHERE username = ?
+            plan_expires = %s
+        WHERE username = %s
         """,
         (passado, username),
     )
 
     conn.commit()
     affected = cur.rowcount
+    cur.close()
     conn.close()
     return affected > 0
 
@@ -84,18 +69,17 @@ def verificar_acesso(username: str) -> bool:
         return False
 
     garantir_colunas_assinatura()
-
     user = get_user(username)
     if not user:
         return False
 
-    plan_expires = user["plan_expires"]
-    premium = int(user["premium"] or 0)
+    premium = int(user.get("premium") or 0)
+    plan_expires = user.get("plan_expires")
 
     if premium != 1 or not plan_expires:
         return False
 
     try:
-        return datetime.fromisoformat(plan_expires) > datetime.now()
+        return datetime.fromisoformat(str(plan_expires)) > datetime.now()
     except Exception:
         return False
