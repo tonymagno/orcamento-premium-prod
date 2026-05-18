@@ -298,18 +298,22 @@ def get_plan_label(user_row: dict | None) -> str:
     if not user_row:
         return "Sem plano"
 
-    if int(user_row.get("role") or 0) == 1:
-        return "Admin"
+    username = str(user_row.get("username") or "").strip()
+    role = str(user_row.get("role") or "").strip().lower()
+    premium = int(user_row.get("premium") or 0)
+    plan_name = str(user_row.get("plan_name") or "teste").strip()
+    plan_expires = user_row.get("plan_expires")
 
-    if usuario_eh_admin(user_row.get("username", "")):
-        return "Admin"
+    if role == "admin" or usuario_eh_admin(username):
+        return "Administrador"
 
-    if int(user_row.get("premium") or 0) != 1:
+    if premium != 1:
         return "Sem acesso"
 
-    plan_name = str(user_row.get("plan_name") or "teste").lower()
-    expires = user_row.get("plan_expires") or "—"
-    return f"{plan_name.title()} até {expires}"
+    if plan_expires:
+        return f"{plan_name.title()} até {plan_expires}"
+
+    return plan_name.title()
 
 
 # =====================================================
@@ -443,6 +447,7 @@ def adicionar_servico() -> None:
     if not st.session_state.service_desc.strip():
         st.error("Informe a descrição do serviço.")
         return
+
     st.session_state.services.append(
         {
             "servico": st.session_state.service_desc.strip(),
@@ -450,6 +455,7 @@ def adicionar_servico() -> None:
             "preco_unitario": float(st.session_state.service_price),
         }
     )
+
     limpar_formulario_servico()
     st.rerun()
 
@@ -486,7 +492,7 @@ def render_admin_panel() -> None:
 def render_premium_app() -> None:
     user = st.session_state.user
     user_row = get_user(user) or {}
-    is_admin = usuario_eh_admin(user)
+    admin_access = usuario_eh_admin(user)
 
     st.markdown(
         """
@@ -512,7 +518,7 @@ def render_premium_app() -> None:
             _clear_query_user()
             st.rerun()
 
-    if is_admin:
+    if admin_access:
         tab_orc, tab_admin = st.tabs(["Orçamento", "Admin"])
     else:
         tab_orc = st.container()
@@ -588,10 +594,10 @@ def render_premium_app() -> None:
             st.caption(f"Subtotal: {format_brl(subtotal)}")
 
             allowed = pode_criar_orcamento(user)
-            if not allowed and not is_admin:
+            if not allowed and not admin_access:
                 st.warning("Você atingiu o limite mensal do seu plano. Faça upgrade para continuar.")
 
-            if st.button("📄 Gerar orçamento", use_container_width=True, disabled=(not allowed and not is_admin)):
+            if st.button("📄 Gerar orçamento", use_container_width=True, disabled=(not allowed and not admin_access)):
                 if not business_name.strip():
                     st.error("Informe o nome do negócio.")
                 elif not client_name.strip():
@@ -654,7 +660,7 @@ def render_premium_app() -> None:
         else:
             st.info("Nenhum orçamento criado ainda.")
 
-    if is_admin and tab_admin is not None:
+    if admin_access and tab_admin is not None:
         with tab_admin:
             render_admin_panel()
 
