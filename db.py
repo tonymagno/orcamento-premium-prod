@@ -1,12 +1,18 @@
 import os
-from datetime import datetime
-from typing import Optional
+from collections import Counter
+from datetime import datetime, timedelta
+from typing import Any, Optional
 
 import psycopg2
+from psycopg2 import IntegrityError
 from psycopg2.extras import RealDictCursor
 
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
+
+# =====================================================
+# CONEXÃO
+# =====================================================
 
 def get_connection():
     if not DATABASE_URL:
@@ -15,6 +21,34 @@ def get_connection():
     conn.autocommit = False
     return conn
 
+
+# =====================================================
+# HELPERS DE DATA
+# =====================================================
+
+def _now_iso() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _month_key(dt: Optional[datetime] = None) -> str:
+    dt = dt or datetime.now()
+    return dt.strftime("%Y-%m")
+
+
+def _safe_parse_dt(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value))
+    except Exception:
+        return None
+
+
+# =====================================================
+# BANCO / ESTRUTURA
+# =====================================================
 
 def init_db() -> None:
     conn = get_connection()
@@ -25,9 +59,16 @@ def init_db() -> None:
         CREATE TABLE IF NOT EXISTS users (
             username TEXT PRIMARY KEY,
             password TEXT NOT NULL,
-            premium INTEGER DEFAULT 0,
+            role TEXT NOT NULL DEFAULT 'user',
+            premium INTEGER NOT NULL DEFAULT 0,
+            plan_name TEXT NOT NULL DEFAULT 'teste',
             plan_expires TEXT,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            monthly_limit INTEGER NOT NULL DEFAULT 3,
+            quotes_used_month INTEGER NOT NULL DEFAULT 0,
+            quotes_month_key TEXT NOT NULL DEFAULT '',
+            last_payment_id TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT ''
         )
         """
     )
@@ -36,25 +77,58 @@ def init_db() -> None:
         """
         CREATE TABLE IF NOT EXISTS quotes (
             id BIGSERIAL PRIMARY KEY,
-            username TEXT NOT NULL,
+            username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
             client_name TEXT NOT NULL,
             total NUMERIC(12, 2) NOT NULL,
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (username) REFERENCES users(username)
+            created_at TEXT NOT NULL
         )
         """
     )
 
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS premium INTEGER DEFAULT 0")
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS payments (
+            id BIGSERIAL PRIMARY KEY,
+            username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+            plan_name TEXT NOT NULL,
+            payment_id TEXT UNIQUE,
+            status TEXT NOT NULL,
+            amount NUMERIC(12, 2) NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+    # Garantir colunas, caso o banco já exista com versão anterior
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS premium INTEGER NOT NULL DEFAULT 0")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_name TEXT NOT NULL DEFAULT 'teste'")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_expires TEXT")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TEXT DEFAULT CURRENT_TIMESTAMP")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS monthly_limit INTEGER NOT NULL DEFAULT 3")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS quotes_used_month INTEGER NOT NULL DEFAULT 0")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS quotes_month_key TEXT NOT NULL DEFAULT ''")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_payment_id TEXT NOT NULL DEFAULT ''")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TEXT NOT NULL DEFAULT ''")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''")
 
     conn.commit()
     cur.close()
     conn.close()
 
 
-def create_user(username: str, password: str) -> bool:
+# =====================================================
+# USUÁRIOS
+# =====================================================
+
+def create_user(
+    username: str,
+    password: str,
+    role: str = "user",
+    plan_name: str = "teste",
+    premium: int = 0,
+    plan_expires: Optional[str] = None,
+    monthly_limit: int = 3,
+) -> bool:
     username = (username or "").strip()
     password = (password or "").strip()
 
@@ -68,14 +142,28 @@ def create_user(username: str, password: str) -> bool:
     try:
         cur.execute(
             """
-            INSERT INTO users (username, password, premium, plan_expires, created_at)
-            VALUES (%s, %s, 0, NULL, %s)
+            INSERT INTO users (
+                username, password, role, premium, plan_name, plan_expires,
+                monthly_limit, quotes_used_month, quotes_month_key,
+                last_payment_id, created_at, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 0, '', '', %s, %s)
             """,
-            (username, password, datetime.now().isoformat(timespec="seconds")),
+            (
+                username,
+                password,
+                role or "user",
+                int(premium or 0),
+                plan_name or "teste",
+                plan_expires,
+                int(monthly_limit or 0),
+                _now_iso(),
+                _now_iso(),
+            ),
         )
         conn.commit()
         return True
-    except psycopg2.IntegrityError:
+    except IntegrityError:
         conn.rollback()
         return False
     finally:
@@ -90,7 +178,10 @@ def login_user(username: str, password: str):
 
     cur.execute(
         """
-        SELECT username, password, premium, plan_expires, created_at
+        SELECT
+            username, password, role, premium, plan_name, plan_expires,
+            monthly_limit, quotes_used_month, quotes_month_key,
+            last_payment_id, created_at, updated_at
         FROM users
         WHERE username = %s AND password = %s
         """,
@@ -110,7 +201,10 @@ def get_user(username: str):
 
     cur.execute(
         """
-        SELECT username, password, premium, plan_expires, created_at
+        SELECT
+            username, password, role, premium, plan_name, plan_expires,
+            monthly_limit, quotes_used_month, quotes_month_key,
+            last_payment_id, created_at, updated_at
         FROM users
         WHERE username = %s
         """,
@@ -123,12 +217,306 @@ def get_user(username: str):
     return dict(user) if user else None
 
 
-def save_quote(username: str, client_name: str, total: float) -> int:
+def is_admin(username: str) -> bool:
+    user = get_user(username)
+    if not user:
+        return False
+    return str(user.get("role") or "").lower() == "admin"
+
+
+def set_user_role(username: str, role: str) -> bool:
+    username = (username or "").strip()
+    role = (role or "user").strip().lower()
+    if not username:
+        return False
+
     init_db()
     conn = get_connection()
     cur = conn.cursor()
 
-    created_at = datetime.now().isoformat(timespec="seconds")
+    cur.execute(
+        """
+        UPDATE users
+        SET role = %s,
+            updated_at = %s
+        WHERE username = %s
+        """,
+        (role, _now_iso(), username),
+    )
+
+    conn.commit()
+    affected = cur.rowcount
+    cur.close()
+    conn.close()
+    return affected > 0
+
+
+def update_subscription(
+    username: str,
+    plan_name: str,
+    premium: int,
+    plan_expires: Optional[str],
+    monthly_limit: int,
+    payment_id: Optional[str] = None,
+) -> bool:
+    username = (username or "").strip()
+    if not username:
+        return False
+
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        UPDATE users
+        SET premium = %s,
+            plan_name = %s,
+            plan_expires = %s,
+            monthly_limit = %s,
+            last_payment_id = COALESCE(%s, last_payment_id),
+            updated_at = %s
+        WHERE username = %s
+        """,
+        (
+            int(premium or 0),
+            (plan_name or "teste").strip().lower(),
+            plan_expires,
+            int(monthly_limit or 0),
+            payment_id,
+            _now_iso(),
+            username,
+        ),
+    )
+
+    conn.commit()
+    affected = cur.rowcount
+    cur.close()
+    conn.close()
+    return affected > 0
+
+
+def set_last_payment_id(username: str, payment_id: str) -> bool:
+    username = (username or "").strip()
+    payment_id = (payment_id or "").strip()
+    if not username or not payment_id:
+        return False
+
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        UPDATE users
+        SET last_payment_id = %s,
+            updated_at = %s
+        WHERE username = %s
+        """,
+        (payment_id, _now_iso(), username),
+    )
+
+    conn.commit()
+    affected = cur.rowcount
+    cur.close()
+    conn.close()
+    return affected > 0
+
+
+def activate_plan(
+    username: str,
+    plan_name: str = "mensal",
+    days: int = 30,
+    monthly_limit: int = 30,
+    payment_id: Optional[str] = None,
+) -> bool:
+    expires = (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds")
+    return update_subscription(
+        username=username,
+        plan_name=plan_name,
+        premium=1,
+        plan_expires=expires,
+        monthly_limit=monthly_limit,
+        payment_id=payment_id,
+    )
+
+
+def expire_plan(username: str) -> bool:
+    username = (username or "").strip()
+    if not username:
+        return False
+
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    expired = (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")
+
+    cur.execute(
+        """
+        UPDATE users
+        SET premium = 0,
+            updated_at = %s,
+            plan_expires = %s
+        WHERE username = %s
+        """,
+        (_now_iso(), expired, username),
+    )
+
+    conn.commit()
+    affected = cur.rowcount
+    cur.close()
+    conn.close()
+    return affected > 0
+
+
+# =====================================================
+# ACESSO / LIMITE DE ORÇAMENTOS
+# =====================================================
+
+def verify_plan_access(username: str) -> bool:
+    user = get_user(username)
+    if not user:
+        return False
+
+    if is_admin(username):
+        return True
+
+    premium = int(user.get("premium") or 0)
+    plan_name = str(user.get("plan_name") or "").lower()
+    plan_expires = _safe_parse_dt(user.get("plan_expires"))
+
+    if premium != 1:
+        return False
+
+    if plan_name == "premium":
+        return True
+
+    if not plan_expires:
+        return False
+
+    return plan_expires > datetime.now()
+
+
+def can_create_quote(username: str) -> bool:
+    user = get_user(username)
+    if not user:
+        return False
+
+    if is_admin(username):
+        return True
+
+    if not verify_plan_access(username):
+        return False
+
+    plan_name = str(user.get("plan_name") or "teste").lower()
+    if plan_name == "premium":
+        return True
+
+    monthly_limit = int(user.get("monthly_limit") or 0)
+    if monthly_limit <= 0:
+        return True
+
+    current_key = _month_key()
+    stored_key = str(user.get("quotes_month_key") or "")
+    used = int(user.get("quotes_used_month") or 0)
+
+    if stored_key != current_key:
+        return True
+
+    return used < monthly_limit
+
+
+def reset_monthly_usage(username: str) -> bool:
+    username = (username or "").strip()
+    if not username:
+        return False
+
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        UPDATE users
+        SET quotes_used_month = 0,
+            quotes_month_key = %s,
+            updated_at = %s
+        WHERE username = %s
+        """,
+        (_month_key(), _now_iso(), username),
+    )
+
+    conn.commit()
+    affected = cur.rowcount
+    cur.close()
+    conn.close()
+    return affected > 0
+
+
+def increment_quote_usage(username: str) -> bool:
+    username = (username or "").strip()
+    if not username:
+        return False
+
+    if is_admin(username):
+        return True
+
+    user = get_user(username)
+    if not user:
+        return False
+
+    current_key = _month_key()
+    stored_key = str(user.get("quotes_month_key") or "")
+    used = int(user.get("quotes_used_month") or 0)
+
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    if stored_key != current_key:
+        cur.execute(
+            """
+            UPDATE users
+            SET quotes_used_month = 1,
+                quotes_month_key = %s,
+                updated_at = %s
+            WHERE username = %s
+            """,
+            (current_key, _now_iso(), username),
+        )
+    else:
+        cur.execute(
+            """
+            UPDATE users
+            SET quotes_used_month = %s,
+                quotes_month_key = %s,
+                updated_at = %s
+            WHERE username = %s
+            """,
+            (used + 1, current_key, _now_iso(), username),
+        )
+
+    conn.commit()
+    affected = cur.rowcount
+    cur.close()
+    conn.close()
+    return affected > 0
+
+
+# =====================================================
+# ORÇAMENTOS
+# =====================================================
+
+def save_quote(username: str, client_name: str, total: float) -> int:
+    username = (username or "").strip()
+    client_name = (client_name or "").strip()
+
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    created_at = _now_iso()
 
     cur.execute(
         """
@@ -136,13 +524,15 @@ def save_quote(username: str, client_name: str, total: float) -> int:
         VALUES (%s, %s, %s, %s)
         RETURNING id
         """,
-        ((username or "").strip(), (client_name or "").strip(), float(total), created_at),
+        (username, client_name, float(total), created_at),
     )
 
     quote_id = cur.fetchone()[0]
     conn.commit()
     cur.close()
     conn.close()
+
+    increment_quote_usage(username)
     return int(quote_id)
 
 
@@ -166,3 +556,177 @@ def get_quotes(username: str, limit: int = 10) -> list[dict]:
     cur.close()
     conn.close()
     return [dict(row) for row in rows]
+
+
+def list_quotes(limit: int = 100) -> list[dict]:
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+
+    cur.execute(
+        """
+        SELECT id, username, client_name, total, created_at
+        FROM quotes
+        ORDER BY id DESC
+        LIMIT %s
+        """,
+        (int(limit),),
+    )
+
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+# =====================================================
+# PAGAMENTOS
+# =====================================================
+
+def record_payment(
+    username: str,
+    plan_name: str,
+    payment_id: str,
+    status: str,
+    amount: float,
+) -> bool:
+    username = (username or "").strip()
+    plan_name = (plan_name or "").strip().lower()
+    payment_id = (payment_id or "").strip()
+    status = (status or "").strip().lower()
+
+    if not username or not payment_id:
+        return False
+
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    try:
+        cur.execute(
+            """
+            INSERT INTO payments (username, plan_name, payment_id, status, amount, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (payment_id)
+            DO UPDATE SET
+                status = EXCLUDED.status,
+                amount = EXCLUDED.amount,
+                plan_name = EXCLUDED.plan_name,
+                username = EXCLUDED.username
+            """,
+            (username, plan_name, payment_id, status, float(amount), _now_iso()),
+        )
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        return False
+    finally:
+        cur.close()
+        conn.close()
+
+
+def list_payments(limit: int = 100) -> list[dict]:
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+
+    cur.execute(
+        """
+        SELECT id, username, plan_name, payment_id, status, amount, created_at
+        FROM payments
+        ORDER BY id DESC
+        LIMIT %s
+        """,
+        (int(limit),),
+    )
+
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+# =====================================================
+# ADMIN
+# =====================================================
+
+def list_users(limit: int = 200) -> list[dict]:
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+
+    cur.execute(
+        """
+        SELECT
+            username, role, premium, plan_name, plan_expires,
+            monthly_limit, quotes_used_month, quotes_month_key,
+            last_payment_id, created_at, updated_at
+        FROM users
+        ORDER BY created_at DESC, username ASC
+        LIMIT %s
+        """,
+        (int(limit),),
+    )
+
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+def get_admin_summary() -> dict:
+    users = list_users(10000)
+    payments = list_payments(10000)
+    quotes = list_quotes(10000)
+
+    now = datetime.now()
+    soon_limit = now + timedelta(days=7)
+
+    total_users = len(users)
+    admins = 0
+    premium_users = 0
+    active_users = 0
+    plan_counter = Counter()
+    expiring_soon = []
+
+    for user in users:
+        role = str(user.get("role") or "user").lower()
+        premium = int(user.get("premium") or 0)
+        plan_name = str(user.get("plan_name") or "teste").lower()
+        expires = _safe_parse_dt(user.get("plan_expires"))
+
+        plan_counter[plan_name] += 1
+
+        if role == "admin":
+            admins += 1
+
+        if premium == 1 and expires and expires > now:
+            active_users += 1
+            if expires <= soon_limit:
+                expiring_soon.append(
+                    {
+                        "username": user.get("username"),
+                        "plan_name": plan_name,
+                        "plan_expires": expires.isoformat(timespec="seconds"),
+                    }
+                )
+
+        if premium == 1:
+            premium_users += 1
+
+    approved_payments = sum(1 for p in payments if str(p.get("status") or "").lower() == "approved")
+
+    return {
+        "total_users": total_users,
+        "admins": admins,
+        "premium_users": premium_users,
+        "active_users": active_users,
+        "plan_counts": dict(plan_counter),
+        "total_quotes": len(quotes),
+        "total_payments": len(payments),
+        "approved_payments": approved_payments,
+        "expiring_soon": expiring_soon[:20],
+        "recent_payments": payments[:20],
+        "recent_users": users[:20],
+    }
