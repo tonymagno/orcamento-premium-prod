@@ -462,10 +462,14 @@ def adicionar_servico() -> None:
 
 def render_admin_panel() -> None:
     from db import get_admin_summary, list_payments, list_users
+    from billing import ativar_plano, expirar_plano, tornar_admin, tornar_usuario_comum
 
     summary = get_admin_summary()
-    users = list_users(100)
-    payments = list_payments(100)
+    users_raw = list_users(500)
+    payments_raw = list_payments(200)
+
+    users_df = pd.DataFrame(users_raw)
+    payments_df = pd.DataFrame(payments_raw)
 
     st.subheader("Painel administrativo")
 
@@ -476,193 +480,180 @@ def render_admin_panel() -> None:
     c4.metric("Orçamentos gerados", summary["total_quotes"])
 
     st.markdown("### Planos")
-    st.json(summary["plan_counts"])
 
-    if summary["expiring_soon"]:
-        st.markdown("### Assinaturas expirando em até 7 dias")
-        st.dataframe(pd.DataFrame(summary["expiring_soon"]), use_container_width=True, hide_index=True)
+    plan_counts = summary.get("plan_counts", {}) or {}
+    if plan_counts:
+        plan_items = sorted(plan_counts.items(), key=lambda item: (-int(item[1]), str(item[0]).lower()))
+        cols = st.columns(min(len(plan_items), 4))
+        for idx, (plan_name, count) in enumerate(plan_items):
+            with cols[idx % len(cols)]:
+                st.metric(plan_name.title(), int(count))
+    else:
+        st.info("Nenhum plano encontrado.")
 
-    st.markdown("### Usuários recentes")
-    st.dataframe(pd.DataFrame(users), use_container_width=True, hide_index=True)
+    st.divider()
 
-    st.markdown("### Pagamentos recentes")
-    st.dataframe(pd.DataFrame(payments), use_container_width=True, hide_index=True)
+    st.markdown("### Filtros")
 
-
-def render_premium_app() -> None:
-    user = st.session_state.user
-    user_row = get_user(user) or {}
-    admin_access = usuario_eh_admin(user)
-
-    st.markdown(
-        """
-        <div style="padding:2rem;background:linear-gradient(135deg,#111827,#050816);border-radius:22px;color:white;margin-bottom:1.25rem;">
-            <h1 style="margin:0;">Sistema de Orçamento <span style="color:#f6d365;">Premium</span></h1>
-            <p style="margin-top:.5rem;color:#cbd5e1;">Plataforma completa para criar orçamentos, exportar PDF e compartilhar via WhatsApp.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    filter_cols = st.columns([2, 1, 1, 1])
+    search_term = filter_cols[0].text_input("Buscar usuário", placeholder="Digite parte do nome")
+    status_filter = filter_cols[1].selectbox(
+        "Status",
+        ["Todos", "Admin", "Premium ativos", "Sem acesso", "Expirando em 7 dias", "Teste"],
     )
 
-    top_left, top_right = st.columns([4, 1])
+    available_plans = ["Todos"]
+    if not users_df.empty and "plan_name" in users_df.columns:
+        available_plans.extend(sorted({str(x).lower() for x in users_df["plan_name"].fillna("") if str(x).strip()}))
+    plan_filter = filter_cols[2].selectbox("Plano", available_plans)
 
-    with top_right:
-        st.markdown(f"**Usuário:** {escape(user)}")
-        st.caption(f"Plano: {get_plan_label(user_row)}")
-        if st.button("Sair", use_container_width=True):
-            st.session_state.logged = False
-            st.session_state.user = ""
-            st.session_state.payment_url = ""
-            st.session_state.services = []
-            st.session_state.last_quote = None
-            _clear_query_user()
-            st.rerun()
+    sort_filter = filter_cols[3].selectbox(
+        "Ordenar por",
+        ["Mais recentes", "Expira mais perto", "Nome (A-Z)"],
+    )
 
-    if admin_access:
-        tab_orc, tab_admin = st.tabs(["Orçamento", "Admin"])
+    if users_df.empty:
+        st.warning("Nenhum usuário encontrado.")
+        return
+
+    df = users_df.copy()
+
+    for col in ["username", "role", "plan_name", "plan_expires", "last_payment_id", "quotes_month_key"]:
+        if col not in df.columns:
+            df[col] = ""
+
+    for col in ["premium", "monthly_limit", "quotes_used_month"]:
+        if col not in df.columns:
+            df[col] = 0
+
+    df["username"] = df["username"].fillna("").astype(str)
+    df["role"] = df["role"].fillna("user").astype(str).str.lower()
+    df["plan_name"] = df["plan_name"].fillna("teste").astype(str).str.lower()
+    df["plan_expires"] = df["plan_expires"].fillna("").astype(str)
+    df["premium"] = pd.to_numeric(df["premium"], errors="coerce").fillna(0).astype(int)
+    df["monthly_limit"] = pd.to_numeric(df["monthly_limit"], errors="coerce").fillna(0).astype(int)
+    df["quotes_used_month"] = pd.to_numeric(df["quotes_used_month"], errors="coerce").fillna(0).astype(int)
+    df["created_at"] = df["created_at"].fillna("").astype(str) if "created_at" in df.columns else ""
+    df["updated_at"] = df["updated_at"].fillna("").astype(str) if "updated_at" in df.columns else ""
+
+    now = datetime.now()
+    soon_limit = now + pd.Timedelta(days=7)
+    df["plan_expires_dt"] = pd.to_datetime(df["plan_expires"], errors="coerce")
+    df["is_admin"] = df["role"].eq("admin")
+    df["is_premium_active"] = (df["premium"] == 1) & (df["plan_expires_dt"].notna()) & (df["plan_expires_dt"] > now)
+    df["is_expiring_soon"] = df["is_premium_active"] & (df["plan_expires_dt"] <= soon_limit)
+
+    if search_term.strip():
+        term = search_term.strip().lower()
+        df = df[df["username"].str.lower().str.contains(term, na=False)]
+
+    if plan_filter != "Todos":
+        df = df[df["plan_name"] == plan_filter.lower()]
+
+    if status_filter == "Admin":
+        df = df[df["is_admin"]]
+    elif status_filter == "Premium ativos":
+        df = df[df["is_premium_active"]]
+    elif status_filter == "Sem acesso":
+        df = df[~df["is_admin"] & ~df["is_premium_active"]]
+    elif status_filter == "Expirando em 7 dias":
+        df = df[df["is_expiring_soon"]]
+    elif status_filter == "Teste":
+        df = df[df["plan_name"] == "teste"]
+
+    if sort_filter == "Mais recentes" and "created_at" in df.columns:
+        df = df.sort_values(by=["created_at", "username"], ascending=[False, True], na_position="last")
+    elif sort_filter == "Expira mais perto":
+        df = df.sort_values(by=["plan_expires_dt", "username"], ascending=[True, True], na_position="last")
     else:
-        tab_orc = st.container()
-        tab_admin = None
+        df = df.sort_values(by=["username"], ascending=[True])
 
-    with tab_orc:
-        left, right = st.columns([1.35, 1], gap="large")
+    st.markdown("### Usuários")
 
-        with left:
-            st.subheader("Dados principais")
+    show_cols = [
+        "username",
+        "role",
+        "premium",
+        "plan_name",
+        "plan_expires",
+        "monthly_limit",
+        "quotes_used_month",
+        "quotes_month_key",
+        "last_payment_id",
+        "created_at",
+        "updated_at",
+    ]
 
-            business_name = st.text_input(
-                "Nome do negócio",
-                placeholder="Ex.: Cílios Karine",
-                key="business_name",
-            )
-            client_name = st.text_input(
-                "Cliente",
-                placeholder="Ex.: Márcia",
-                key="client_name",
-            )
-            whatsapp = st.text_input(
-                "WhatsApp",
-                placeholder="Ex.: 5512999999999",
-                key="whatsapp",
-            )
+    display_df = df[show_cols].copy()
 
-            st.subheader("Adicionar serviço")
-            st.text_input(
-                "Descrição do serviço",
-                placeholder="Ex.: Extensão de cílios",
-                key="service_desc",
-            )
-            st.number_input("Quantidade", min_value=1, step=1, key="service_qty")
-            st.number_input("Preço unitário", min_value=0.0, step=10.0, key="service_price")
+    st.dataframe(
+        display_df,
+        use_container_width=True,
+        hide_index=True,
+    )
 
-            st.button("➕ Adicionar serviço", on_click=adicionar_servico)
+    st.divider()
 
-            st.subheader("Serviços adicionados")
-            if st.session_state.services:
-                remove_idx = None
-                for idx, item in enumerate(st.session_state.services):
-                    c1, c2, c3, c4, c5 = st.columns([4, 1, 1, 1, 0.7])
-                    c1.markdown(f"**{item['servico']}**")
-                    c2.write(f"Qtd: {item['quantidade']}")
-                    c3.write(format_brl(item["preco_unitario"]))
-                    c4.write(format_brl(float(item["quantidade"]) * float(item["preco_unitario"])))
-                    if c5.button("🗑️", key=f"remove_service_{idx}"):
-                        remove_idx = idx
+    st.markdown("### Ações manuais")
 
-                if remove_idx is not None:
-                    st.session_state.services.pop(remove_idx)
+    user_options = df["username"].tolist()
+    if user_options:
+        selected_user = st.selectbox("Selecionar usuário", user_options)
+
+        action_cols = st.columns(4)
+
+        with action_cols[0]:
+            if st.button("Ativar mensal 30 dias", use_container_width=True):
+                if ativar_plano(selected_user, dias=30, monthly_limit=30, plan_name="mensal"):
+                    st.success(f"Plano mensal ativado para {selected_user}.")
                     st.rerun()
-            else:
-                st.info("Nenhum serviço adicionado ainda.")
-
-        with right:
-            st.subheader("Cálculo")
-
-            desconto = st.number_input("Desconto", min_value=0.0, step=1.0, key="discount")
-            taxa_extra = st.number_input("Taxa extra", min_value=0.0, step=1.0, key="extra_fee")
-
-            subtotal, total = calcular_total(st.session_state.services, desconto, taxa_extra)
-
-            st.markdown(
-                f"""
-                <div style="padding:1rem;border-radius:18px;background:linear-gradient(90deg, rgba(251,191,36,.16), rgba(17,24,39,.95));border:1px solid rgba(251,191,36,.35);font-size:1.2rem;font-weight:800;">
-                    TOTAL FINAL: {format_brl(total)}
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            st.caption(f"Subtotal: {format_brl(subtotal)}")
-
-            allowed = pode_criar_orcamento(user)
-            if not allowed and not admin_access:
-                st.warning("Você atingiu o limite mensal do seu plano. Faça upgrade para continuar.")
-
-            if st.button("📄 Gerar orçamento", use_container_width=True, disabled=(not allowed and not admin_access)):
-                if not business_name.strip():
-                    st.error("Informe o nome do negócio.")
-                elif not client_name.strip():
-                    st.error("Informe o cliente.")
-                elif not whatsapp.strip():
-                    st.error("Informe o WhatsApp.")
-                elif not st.session_state.services:
-                    st.error("Adicione pelo menos um serviço.")
                 else:
-                    quote_id = save_quote(
-                        username=user,
-                        client_name=client_name.strip(),
-                        total=total,
-                    )
+                    st.error("Não foi possível ativar o plano.")
 
-                    st.session_state.last_quote = {
-                        "quote_id": quote_id,
-                        "business_name": business_name.strip(),
-                        "client_name": client_name.strip(),
-                        "whatsapp": whatsapp.strip(),
-                        "services": [dict(item) for item in st.session_state.services],
-                        "discount": float(desconto),
-                        "extra_fee": float(taxa_extra),
-                        "subtotal": float(subtotal),
-                        "total": float(total),
-                        "created_at": datetime.now().isoformat(timespec="seconds"),
-                    }
-                    st.success(f"Orçamento gerado com sucesso. ID #{quote_id}")
-
-            if st.session_state.last_quote:
-                quote = st.session_state.last_quote
-                pdf_bytes = gerar_pdf_bytes(quote)
-                pdf_name = (
-                    f"orcamento_{sanitize_filename(quote['client_name'])}_"
-                    f"{sanitize_filename(quote['created_at'])}.pdf"
-                )
-
-                st.download_button(
-                    "📥 Baixar PDF",
-                    data=pdf_bytes,
-                    file_name=pdf_name,
-                    mime="application/pdf",
-                    use_container_width=True,
-                )
-
-                wa_link = gerar_link_whatsapp(quote)
-                if wa_link:
-                    st.link_button("📲 Enviar via WhatsApp", wa_link, use_container_width=True)
+        with action_cols[1]:
+            if st.button("Ativar premium", use_container_width=True):
+                if ativar_plano(selected_user, dias=3650, monthly_limit=999999, plan_name="premium"):
+                    st.success(f"Plano premium ativado para {selected_user}.")
+                    st.rerun()
                 else:
-                    st.warning("Informe um WhatsApp válido para gerar o link.")
+                    st.error("Não foi possível ativar o premium.")
 
-        st.divider()
-        st.subheader("Histórico recente")
+        with action_cols[2]:
+            if st.button("Expirar acesso", use_container_width=True):
+                if expirar_plano(selected_user):
+                    st.success(f"Acesso expirado para {selected_user}.")
+                    st.rerun()
+                else:
+                    st.error("Não foi possível expirar o acesso.")
 
-        historico = get_quotes(user, limit=10)
-        if historico:
-            df = pd.DataFrame(historico)
-            cols = [c for c in ["client_name", "total", "created_at"] if c in df.columns]
-            st.dataframe(df[cols] if cols else df, use_container_width=True, hide_index=True)
-        else:
-            st.info("Nenhum orçamento criado ainda.")
+        with action_cols[3]:
+            if st.button("Tornar admin", use_container_width=True):
+                if tornar_admin(selected_user):
+                    st.success(f"{selected_user} agora é admin.")
+                    st.rerun()
+                else:
+                    st.error("Não foi possível tornar admin.")
+    else:
+        st.info("Nenhum usuário disponível para ações.")
 
-    if admin_access and tab_admin is not None:
-        with tab_admin:
-            render_admin_panel()
+    st.divider()
+
+    st.markdown("### Pagamentos recentes")
+    if not payments_df.empty:
+        pay_cols = [c for c in ["username", "plan_name", "payment_id", "status", "amount", "created_at"] if c in payments_df.columns]
+        st.dataframe(
+            payments_df[pay_cols],
+            use_container_width=True,
+            hide_index=True,
+        )
+    else:
+        st.info("Nenhum pagamento registrado.")
+
+    st.markdown("### Usuários com assinatura vencendo")
+    if summary.get("expiring_soon"):
+        st.dataframe(pd.DataFrame(summary["expiring_soon"]), use_container_width=True, hide_index=True)
+    else:
+        st.info("Nenhuma assinatura vencendo nos próximos 7 dias.")
 
 
 # =====================================================
