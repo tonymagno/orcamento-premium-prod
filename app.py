@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import BytesIO
 from urllib.parse import quote as url_quote
 from xml.sax.saxutils import escape
@@ -526,6 +526,10 @@ def render_admin_panel() -> None:
         if col not in df.columns:
             df[col] = 0
 
+    for col in ["created_at", "updated_at"]:
+        if col not in df.columns:
+            df[col] = ""
+
     df["username"] = df["username"].fillna("").astype(str)
     df["role"] = df["role"].fillna("user").astype(str).str.lower()
     df["plan_name"] = df["plan_name"].fillna("teste").astype(str).str.lower()
@@ -533,11 +537,11 @@ def render_admin_panel() -> None:
     df["premium"] = pd.to_numeric(df["premium"], errors="coerce").fillna(0).astype(int)
     df["monthly_limit"] = pd.to_numeric(df["monthly_limit"], errors="coerce").fillna(0).astype(int)
     df["quotes_used_month"] = pd.to_numeric(df["quotes_used_month"], errors="coerce").fillna(0).astype(int)
-    df["created_at"] = df["created_at"].fillna("").astype(str) if "created_at" in df.columns else ""
-    df["updated_at"] = df["updated_at"].fillna("").astype(str) if "updated_at" in df.columns else ""
+    df["created_at"] = df["created_at"].fillna("").astype(str)
+    df["updated_at"] = df["updated_at"].fillna("").astype(str)
 
     now = datetime.now()
-    soon_limit = now + pd.Timedelta(days=7)
+    soon_limit = now + timedelta(days=7)
     df["plan_expires_dt"] = pd.to_datetime(df["plan_expires"], errors="coerce")
     df["is_admin"] = df["role"].eq("admin")
     df["is_premium_active"] = (df["premium"] == 1) & (df["plan_expires_dt"].notna()) & (df["plan_expires_dt"] > now)
@@ -561,7 +565,7 @@ def render_admin_panel() -> None:
     elif status_filter == "Teste":
         df = df[df["plan_name"] == "teste"]
 
-    if sort_filter == "Mais recentes" and "created_at" in df.columns:
+    if sort_filter == "Mais recentes":
         df = df.sort_values(by=["created_at", "username"], ascending=[False, True], na_position="last")
     elif sort_filter == "Expira mais perto":
         df = df.sort_values(by=["plan_expires_dt", "username"], ascending=[True, True], na_position="last")
@@ -600,7 +604,7 @@ def render_admin_panel() -> None:
     if user_options:
         selected_user = st.selectbox("Selecionar usuário", user_options)
 
-        action_cols = st.columns(4)
+        action_cols = st.columns(5)
 
         with action_cols[0]:
             if st.button("Ativar mensal 30 dias", use_container_width=True):
@@ -633,6 +637,14 @@ def render_admin_panel() -> None:
                     st.rerun()
                 else:
                     st.error("Não foi possível tornar admin.")
+
+        with action_cols[4]:
+            if st.button("Tornar usuário", use_container_width=True):
+                if tornar_usuario_comum(selected_user):
+                    st.success(f"{selected_user} agora é usuário comum.")
+                    st.rerun()
+                else:
+                    st.error("Não foi possível alterar o tipo.")
     else:
         st.info("Nenhum usuário disponível para ações.")
 
@@ -654,6 +666,182 @@ def render_admin_panel() -> None:
         st.dataframe(pd.DataFrame(summary["expiring_soon"]), use_container_width=True, hide_index=True)
     else:
         st.info("Nenhuma assinatura vencendo nos próximos 7 dias.")
+
+
+def render_premium_app() -> None:
+    user = st.session_state.user
+    user_row = get_user(user) or {}
+    admin_access = usuario_eh_admin(user)
+
+    st.markdown(
+        """
+        <div style="padding:2rem;background:linear-gradient(135deg,#111827,#050816);border-radius:22px;color:white;margin-bottom:1.25rem;">
+            <h1 style="margin:0;">Sistema de Orçamento <span style="color:#f6d365;">Premium</span></h1>
+            <p style="margin-top:.5rem;color:#cbd5e1;">Plataforma completa para criar orçamentos, exportar PDF e compartilhar via WhatsApp.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    top_left, top_right = st.columns([4, 1])
+
+    with top_right:
+        st.markdown(f"**Usuário:** {escape(user)}")
+        st.caption(f"Plano: {get_plan_label(user_row)}")
+        if st.button("Sair", use_container_width=True):
+            st.session_state.logged = False
+            st.session_state.user = ""
+            st.session_state.payment_url = ""
+            st.session_state.services = []
+            st.session_state.last_quote = None
+            _clear_query_user()
+            st.rerun()
+
+    if admin_access:
+        tab_orc, tab_admin = st.tabs(["Orçamento", "Admin"])
+    else:
+        tab_orc = st.container()
+        tab_admin = None
+
+    with tab_orc:
+        left, right = st.columns([1.35, 1], gap="large")
+
+        with left:
+            st.subheader("Dados principais")
+
+            business_name = st.text_input(
+                "Nome do negócio",
+                placeholder="Ex.: Cílios Karine",
+                key="business_name",
+            )
+            client_name = st.text_input(
+                "Cliente",
+                placeholder="Ex.: Márcia",
+                key="client_name",
+            )
+            whatsapp = st.text_input(
+                "WhatsApp",
+                placeholder="Ex.: 5512999999999",
+                key="whatsapp",
+            )
+
+            st.subheader("Adicionar serviço")
+            st.text_input(
+                "Descrição do serviço",
+                placeholder="Ex.: Extensão de cílios",
+                key="service_desc",
+            )
+            st.number_input("Quantidade", min_value=1, step=1, key="service_qty")
+            st.number_input("Preço unitário", min_value=0.0, step=10.0, key="service_price")
+
+            st.button("➕ Adicionar serviço", on_click=adicionar_servico)
+
+            st.subheader("Serviços adicionados")
+            if st.session_state.services:
+                remove_idx = None
+                for idx, item in enumerate(st.session_state.services):
+                    c1, c2, c3, c4, c5 = st.columns([4, 1, 1, 1, 0.7])
+                    c1.markdown(f"**{item['servico']}**")
+                    c2.write(f"Qtd: {item['quantidade']}")
+                    c3.write(format_brl(item["preco_unitario"]))
+                    c4.write(format_brl(float(item["quantidade"]) * float(item["preco_unitario"])))
+                    if c5.button("🗑️", key=f"remove_service_{idx}"):
+                        remove_idx = idx
+
+                if remove_idx is not None:
+                    st.session_state.services.pop(remove_idx)
+                    st.rerun()
+            else:
+                st.info("Nenhum serviço adicionado ainda.")
+
+        with right:
+            st.subheader("Cálculo")
+
+            desconto = st.number_input("Desconto", min_value=0.0, step=1.0, key="discount")
+            taxa_extra = st.number_input("Taxa extra", min_value=0.0, step=1.0, key="extra_fee")
+
+            subtotal, total = calcular_total(st.session_state.services, desconto, taxa_extra)
+
+            st.markdown(
+                f"""
+                <div style="padding:1rem;border-radius:18px;background:linear-gradient(90deg, rgba(251,191,36,.16), rgba(17,24,39,.95));border:1px solid rgba(251,191,36,.35);font-size:1.2rem;font-weight:800;">
+                    TOTAL FINAL: {format_brl(total)}
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.caption(f"Subtotal: {format_brl(subtotal)}")
+
+            allowed = pode_criar_orcamento(user)
+            if not allowed and not admin_access:
+                st.warning("Você atingiu o limite mensal do seu plano. Faça upgrade para continuar.")
+
+            if st.button("📄 Gerar orçamento", use_container_width=True, disabled=(not allowed and not admin_access)):
+                if not business_name.strip():
+                    st.error("Informe o nome do negócio.")
+                elif not client_name.strip():
+                    st.error("Informe o cliente.")
+                elif not whatsapp.strip():
+                    st.error("Informe o WhatsApp.")
+                elif not st.session_state.services:
+                    st.error("Adicione pelo menos um serviço.")
+                else:
+                    quote_id = save_quote(
+                        username=user,
+                        client_name=client_name.strip(),
+                        total=total,
+                    )
+
+                    st.session_state.last_quote = {
+                        "quote_id": quote_id,
+                        "business_name": business_name.strip(),
+                        "client_name": client_name.strip(),
+                        "whatsapp": whatsapp.strip(),
+                        "services": [dict(item) for item in st.session_state.services],
+                        "discount": float(desconto),
+                        "extra_fee": float(taxa_extra),
+                        "subtotal": float(subtotal),
+                        "total": float(total),
+                        "created_at": datetime.now().isoformat(timespec="seconds"),
+                    }
+                    st.success(f"Orçamento gerado com sucesso. ID #{quote_id}")
+
+            if st.session_state.last_quote:
+                quote = st.session_state.last_quote
+                pdf_bytes = gerar_pdf_bytes(quote)
+                pdf_name = (
+                    f"orcamento_{sanitize_filename(quote['client_name'])}_"
+                    f"{sanitize_filename(quote['created_at'])}.pdf"
+                )
+
+                st.download_button(
+                    "📥 Baixar PDF",
+                    data=pdf_bytes,
+                    file_name=pdf_name,
+                    mime="application/pdf",
+                    use_container_width=True,
+                )
+
+                wa_link = gerar_link_whatsapp(quote)
+                if wa_link:
+                    st.link_button("📲 Enviar via WhatsApp", wa_link, use_container_width=True)
+                else:
+                    st.warning("Informe um WhatsApp válido para gerar o link.")
+
+        st.divider()
+        st.subheader("Histórico recente")
+
+        historico = get_quotes(user, limit=10)
+        if historico:
+            df = pd.DataFrame(historico)
+            cols = [c for c in ["client_name", "total", "created_at"] if c in df.columns]
+            st.dataframe(df[cols] if cols else df, use_container_width=True, hide_index=True)
+        else:
+            st.info("Nenhum orçamento criado ainda.")
+
+    if admin_access and tab_admin is not None:
+        with tab_admin:
+            render_admin_panel()
 
 
 # =====================================================
