@@ -1,6 +1,6 @@
 import os
-from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 import psycopg2
@@ -8,6 +8,12 @@ from psycopg2 import IntegrityError
 from psycopg2.extras import RealDictCursor
 
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "TonyMag").strip()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "TonyMag123!").strip()
+ADMIN_PLAN_NAME = "premium"
+ADMIN_MONTHLY_LIMIT = 999999
+ADMIN_EXPIRES_DAYS = 3650  # ~10 anos
 
 
 # =====================================================
@@ -23,27 +29,56 @@ def get_connection():
 
 
 # =====================================================
-# HELPERS DE DATA
+# HELPERS
 # =====================================================
 
 def _now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _month_key(dt: Optional[datetime] = None) -> str:
-    dt = dt or datetime.now()
-    return dt.strftime("%Y-%m")
+def _future_iso(days: int) -> str:
+    return (datetime.now().timestamp() + (days * 24 * 60 * 60))
 
 
-def _safe_parse_dt(value: Any) -> Optional[datetime]:
-    if not value:
-        return None
-    if isinstance(value, datetime):
-        return value
-    try:
-        return datetime.fromisoformat(str(value))
-    except Exception:
-        return None
+def _future_dt_iso(days: int) -> str:
+    from datetime import timedelta
+    return (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds")
+
+
+def _ensure_admin_user(cur) -> None:
+    if not ADMIN_USERNAME or not ADMIN_PASSWORD:
+        return
+
+    expires = _future_dt_iso(ADMIN_EXPIRES_DAYS)
+
+    cur.execute(
+        """
+        INSERT INTO users (
+            username, password, role, premium, plan_name, plan_expires,
+            monthly_limit, quotes_used_month, quotes_month_key,
+            last_payment_id, created_at, updated_at
+        )
+        VALUES (%s, %s, 'admin', 1, %s, %s, %s, 0, '', '', %s, %s)
+        ON CONFLICT (username)
+        DO UPDATE SET
+            password = EXCLUDED.password,
+            role = 'admin',
+            premium = 1,
+            plan_name = EXCLUDED.plan_name,
+            plan_expires = EXCLUDED.plan_expires,
+            monthly_limit = EXCLUDED.monthly_limit,
+            updated_at = EXCLUDED.updated_at
+        """,
+        (
+            ADMIN_USERNAME,
+            ADMIN_PASSWORD,
+            ADMIN_PLAN_NAME,
+            expires,
+            ADMIN_MONTHLY_LIMIT,
+            _now_iso(),
+            _now_iso(),
+        ),
+    )
 
 
 # =====================================================
@@ -99,7 +134,6 @@ def init_db() -> None:
         """
     )
 
-    # Garantir colunas, caso o banco já exista com versão anterior
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS premium INTEGER NOT NULL DEFAULT 0")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_name TEXT NOT NULL DEFAULT 'teste'")
@@ -110,6 +144,8 @@ def init_db() -> None:
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_payment_id TEXT NOT NULL DEFAULT ''")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TEXT NOT NULL DEFAULT ''")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''")
+
+    _ensure_admin_user(cur)
 
     conn.commit()
     cur.close()
@@ -384,7 +420,7 @@ def verify_plan_access(username: str) -> bool:
 
     premium = int(user.get("premium") or 0)
     plan_name = str(user.get("plan_name") or "").lower()
-    plan_expires = _safe_parse_dt(user.get("plan_expires"))
+    plan_expires = user.get("plan_expires")
 
     if premium != 1:
         return False
@@ -395,7 +431,10 @@ def verify_plan_access(username: str) -> bool:
     if not plan_expires:
         return False
 
-    return plan_expires > datetime.now()
+    try:
+        return datetime.fromisoformat(str(plan_expires)) > datetime.now()
+    except Exception:
+        return False
 
 
 def can_create_quote(username: str) -> bool:
@@ -417,7 +456,7 @@ def can_create_quote(username: str) -> bool:
     if monthly_limit <= 0:
         return True
 
-    current_key = _month_key()
+    current_key = datetime.now().strftime("%Y-%m")
     stored_key = str(user.get("quotes_month_key") or "")
     used = int(user.get("quotes_used_month") or 0)
 
@@ -444,7 +483,7 @@ def reset_monthly_usage(username: str) -> bool:
             updated_at = %s
         WHERE username = %s
         """,
-        (_month_key(), _now_iso(), username),
+        (datetime.now().strftime("%Y-%m"), _now_iso(), username),
     )
 
     conn.commit()
@@ -466,7 +505,7 @@ def increment_quote_usage(username: str) -> bool:
     if not user:
         return False
 
-    current_key = _month_key()
+    current_key = datetime.now().strftime("%Y-%m")
     stored_key = str(user.get("quotes_month_key") or "")
     used = int(user.get("quotes_used_month") or 0)
 
@@ -509,9 +548,6 @@ def increment_quote_usage(username: str) -> bool:
 # =====================================================
 
 def save_quote(username: str, client_name: str, total: float) -> int:
-    username = (username or "").strip()
-    client_name = (client_name or "").strip()
-
     init_db()
     conn = get_connection()
     cur = conn.cursor()
@@ -524,7 +560,7 @@ def save_quote(username: str, client_name: str, total: float) -> int:
         VALUES (%s, %s, %s, %s)
         RETURNING id
         """,
-        (username, client_name, float(total), created_at),
+        ((username or "").strip(), (client_name or "").strip(), float(total), created_at),
     )
 
     quote_id = cur.fetchone()[0]
@@ -687,33 +723,38 @@ def get_admin_summary() -> dict:
     admins = 0
     premium_users = 0
     active_users = 0
-    plan_counter = Counter()
+    plan_counter = {}
     expiring_soon = []
 
     for user in users:
         role = str(user.get("role") or "user").lower()
         premium = int(user.get("premium") or 0)
         plan_name = str(user.get("plan_name") or "teste").lower()
-        expires = _safe_parse_dt(user.get("plan_expires"))
+        expires = user.get("plan_expires")
 
-        plan_counter[plan_name] += 1
+        plan_counter[plan_name] = plan_counter.get(plan_name, 0) + 1
 
         if role == "admin":
             admins += 1
 
-        if premium == 1 and expires and expires > now:
-            active_users += 1
-            if expires <= soon_limit:
-                expiring_soon.append(
-                    {
-                        "username": user.get("username"),
-                        "plan_name": plan_name,
-                        "plan_expires": expires.isoformat(timespec="seconds"),
-                    }
-                )
-
         if premium == 1:
             premium_users += 1
+
+        if premium == 1 and expires:
+            try:
+                exp_dt = datetime.fromisoformat(str(expires))
+                if exp_dt > now:
+                    active_users += 1
+                    if exp_dt <= soon_limit:
+                        expiring_soon.append(
+                            {
+                                "username": user.get("username"),
+                                "plan_name": plan_name,
+                                "plan_expires": exp_dt.isoformat(timespec="seconds"),
+                            }
+                        )
+            except Exception:
+                pass
 
     approved_payments = sum(1 for p in payments if str(p.get("status") or "").lower() == "approved")
 
@@ -722,7 +763,7 @@ def get_admin_summary() -> dict:
         "admins": admins,
         "premium_users": premium_users,
         "active_users": active_users,
-        "plan_counts": dict(plan_counter),
+        "plan_counts": plan_counter,
         "total_quotes": len(quotes),
         "total_payments": len(payments),
         "approved_payments": approved_payments,
