@@ -316,6 +316,48 @@ def get_plan_label(user_row: dict | None) -> str:
     return plan_name.title()
 
 
+def render_plan_preview() -> None:
+    st.markdown("### Planos disponíveis")
+
+    c1, c2, c3 = st.columns(3)
+
+    with c1:
+        st.markdown(
+            """
+            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
+                <h4 style="margin-top:0;">Teste</h4>
+                <p style="color:#cbd5e1;margin-bottom:.4rem;">7 dias ou 3 orçamentos</p>
+                <p style="color:#cbd5e1;margin:0;">Ideal para validar o app antes da assinatura.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with c2:
+        st.markdown(
+            """
+            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
+                <h4 style="margin-top:0;">Mensal</h4>
+                <p style="color:#cbd5e1;margin-bottom:.4rem;">Uso contínuo com controle mensal</p>
+                <p style="color:#cbd5e1;margin:0;">Perfeito para quem trabalha todos os dias com orçamentos.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    with c3:
+        st.markdown(
+            """
+            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
+                <h4 style="margin-top:0;">Premium</h4>
+                <p style="color:#cbd5e1;margin-bottom:.4rem;">Para alto volume</p>
+                <p style="color:#cbd5e1;margin:0;">Mais liberdade, mais previsibilidade e experiência completa.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+
 # =====================================================
 # LOGIN
 # =====================================================
@@ -389,6 +431,7 @@ def render_paywall() -> None:
     user = st.session_state.user
     access_ok = verificar_acesso(user)
     user_row = get_user(user) or {}
+    plan_name = str(user_row.get("plan_name") or "teste").lower()
 
     st.markdown(
         """
@@ -400,9 +443,11 @@ def render_paywall() -> None:
         unsafe_allow_html=True,
     )
 
+    render_plan_preview()
+
     st.markdown(
         f"""
-        <div style="padding:1rem;background:rgba(17,24,39,.8);border-radius:14px;border:1px solid rgba(255,255,255,.08);color:white;margin-bottom:1rem;">
+        <div style="padding:1rem;background:rgba(17,24,39,.8);border-radius:14px;border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
             <b>Usuário atual:</b> {escape(user)}<br/>
             <b>Status:</b> {"Plano ativo" if access_ok else "Plano expirado ou não ativado"}<br/>
             <b>Plano:</b> {escape(str(user_row.get("plan_name") or "teste")).title()}<br/>
@@ -412,11 +457,25 @@ def render_paywall() -> None:
         unsafe_allow_html=True,
     )
 
-    codigo = st.text_input("Código de ativação", placeholder="Ex: VIP123", key="activation_code")
+    c1, c2 = st.columns([1, 1])
 
-    col1, col2 = st.columns(2)
+    with c1:
+        st.markdown(
+            """
+            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.86);border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
+                <h4 style="margin-top:0;">Já possui um código?</h4>
+                <p style="color:#cbd5e1;">Digite o código de ativação para liberar seu plano imediatamente.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    with col1:
+        codigo = st.text_input(
+            "Código de ativação",
+            placeholder="Ex: VIP123",
+            key="activation_code",
+        )
+
         if st.button("🚀 Ativar plano", use_container_width=True):
             if codigo.strip().upper() == "VIP123":
                 if ativar_plano(user, dias=30, monthly_limit=30, plan_name="mensal"):
@@ -427,8 +486,28 @@ def render_paywall() -> None:
             else:
                 st.error("Código inválido.")
 
-    with col2:
+    with c2:
+        st.markdown(
+            """
+            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.86);border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
+                <h4 style="margin-top:0;">Comprar agora</h4>
+                <p style="color:#cbd5e1;">Pagamento rápido para liberar acesso premium.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
         mostrar_botao_pagamento(user)
+
+    if plan_name == "teste" and not usuario_eh_admin(user):
+        st.markdown(
+            """
+            <div style="padding:1rem;border-radius:16px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.25);color:white;margin-top:1rem;">
+                Seu plano de teste já está liberado. Quando quiser ampliar os limites, use a opção de compra acima.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     st.stop()
 
@@ -462,7 +541,6 @@ def adicionar_servico() -> None:
 
 def render_admin_panel() -> None:
     from db import get_admin_summary, list_payments, list_users
-    from billing import ativar_plano, expirar_plano, tornar_admin, tornar_usuario_comum
 
     summary = get_admin_summary()
     users_raw = list_users(500)
@@ -604,7 +682,7 @@ def render_admin_panel() -> None:
     if user_options:
         selected_user = st.selectbox("Selecionar usuário", user_options)
 
-        action_cols = st.columns(5)
+        action_cols = st.columns(3)
 
         with action_cols[0]:
             if st.button("Ativar mensal 30 dias", use_container_width=True):
@@ -629,22 +707,6 @@ def render_admin_panel() -> None:
                     st.rerun()
                 else:
                     st.error("Não foi possível expirar o acesso.")
-
-        with action_cols[3]:
-            if st.button("Tornar admin", use_container_width=True):
-                if tornar_admin(selected_user):
-                    st.success(f"{selected_user} agora é admin.")
-                    st.rerun()
-                else:
-                    st.error("Não foi possível tornar admin.")
-
-        with action_cols[4]:
-            if st.button("Tornar usuário", use_container_width=True):
-                if tornar_usuario_comum(selected_user):
-                    st.success(f"{selected_user} agora é usuário comum.")
-                    st.rerun()
-                else:
-                    st.error("Não foi possível alterar o tipo.")
     else:
         st.info("Nenhum usuário disponível para ações.")
 
@@ -666,6 +728,30 @@ def render_admin_panel() -> None:
         st.dataframe(pd.DataFrame(summary["expiring_soon"]), use_container_width=True, hide_index=True)
     else:
         st.info("Nenhuma assinatura vencendo nos próximos 7 dias.")
+
+
+def render_upgrade_banner(user: str, user_row: dict) -> None:
+    role = str(user_row.get("role") or "").strip().lower()
+    plan_name = str(user_row.get("plan_name") or "teste").strip().lower()
+    premium = int(user_row.get("premium") or 0)
+
+    if role == "admin":
+        return
+
+    if premium != 1 or plan_name != "teste":
+        return
+
+    st.markdown(
+        """
+        <div style="padding:1rem 1.25rem;background:linear-gradient(135deg, rgba(59,130,246,.16), rgba(17,24,39,.96));border-radius:18px;border:1px solid rgba(59,130,246,.25);color:white;margin-bottom:1rem;">
+            <h4 style="margin:0 0 .35rem 0;">Seu plano de teste está ativo</h4>
+            <p style="margin:0;color:#dbeafe;">Use os 3 orçamentos de teste para validar o fluxo. Para continuar sem limites, faça upgrade abaixo.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    mostrar_botao_pagamento(user)
 
 
 def render_premium_app() -> None:
@@ -696,6 +782,8 @@ def render_premium_app() -> None:
             st.session_state.last_quote = None
             _clear_query_user()
             st.rerun()
+
+    render_upgrade_banner(user, user_row)
 
     if admin_access:
         tab_orc, tab_admin = st.tabs(["Orçamento", "Admin"])
