@@ -1,7 +1,6 @@
 import os
 from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 import psycopg2
 from psycopg2 import IntegrityError
@@ -13,7 +12,7 @@ ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "TonyMag").strip()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "TonyMag123!").strip()
 ADMIN_PLAN_NAME = "premium"
 ADMIN_MONTHLY_LIMIT = 999999
-ADMIN_EXPIRES_DAYS = 3650  # ~10 anos
+ADMIN_EXPIRES_DAYS = 3650  # cerca de 10 anos
 
 
 # =====================================================
@@ -37,11 +36,6 @@ def _now_iso() -> str:
 
 
 def _future_iso(days: int) -> str:
-    return (datetime.now().timestamp() + (days * 24 * 60 * 60))
-
-
-def _future_dt_iso(days: int) -> str:
-    from datetime import timedelta
     return (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds")
 
 
@@ -49,7 +43,7 @@ def _ensure_admin_user(cur) -> None:
     if not ADMIN_USERNAME or not ADMIN_PASSWORD:
         return
 
-    expires = _future_dt_iso(ADMIN_EXPIRES_DAYS)
+    expires = _future_iso(ADMIN_EXPIRES_DAYS)
 
     cur.execute(
         """
@@ -95,7 +89,7 @@ def init_db() -> None:
             username TEXT PRIMARY KEY,
             password TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'user',
-            premium INTEGER NOT NULL DEFAULT 0,
+            premium INTEGER NOT NULL DEFAULT 1,
             plan_name TEXT NOT NULL DEFAULT 'teste',
             plan_expires TEXT,
             monthly_limit INTEGER NOT NULL DEFAULT 3,
@@ -135,7 +129,7 @@ def init_db() -> None:
     )
 
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS premium INTEGER NOT NULL DEFAULT 0")
+    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS premium INTEGER NOT NULL DEFAULT 1")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_name TEXT NOT NULL DEFAULT 'teste'")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_expires TEXT")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS monthly_limit INTEGER NOT NULL DEFAULT 3")
@@ -144,6 +138,13 @@ def init_db() -> None:
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_payment_id TEXT NOT NULL DEFAULT ''")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TEXT NOT NULL DEFAULT ''")
     cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''")
+
+    cur.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_payment_id
+        ON payments(payment_id)
+        """
+    )
 
     _ensure_admin_user(cur)
 
@@ -161,7 +162,7 @@ def create_user(
     password: str,
     role: str = "user",
     plan_name: str = "teste",
-    premium: int = 0,
+    premium: int = 1,
     plan_expires: Optional[str] = None,
     monthly_limit: int = 3,
 ) -> bool:
@@ -176,6 +177,9 @@ def create_user(
     cur = conn.cursor()
 
     try:
+        if plan_expires is None:
+            plan_expires = _future_iso(7)
+
         cur.execute(
             """
             INSERT INTO users (
@@ -189,10 +193,10 @@ def create_user(
                 username,
                 password,
                 role or "user",
-                int(premium or 0),
+                int(premium or 1),
                 plan_name or "teste",
                 plan_expires,
-                int(monthly_limit or 0),
+                int(monthly_limit or 3),
                 _now_iso(),
                 _now_iso(),
             ),
@@ -366,7 +370,7 @@ def activate_plan(
     monthly_limit: int = 30,
     payment_id: Optional[str] = None,
 ) -> bool:
-    expires = (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds")
+    expires = _future_iso(days)
     return update_subscription(
         username=username,
         plan_name=plan_name,
