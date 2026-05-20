@@ -18,9 +18,9 @@ def generate_pdf(quote_data):
     c = canvas.Canvas(buffer, pagesize=A4)
     width, height = A4
 
-    # =========================
+    # =====================================================
     # HELPERS
-    # =========================
+    # =====================================================
 
     def brl(value):
         try:
@@ -64,9 +64,7 @@ def generate_pdf(quote_data):
         c.setFont("Helvetica", 8)
         c.setFillColor(colors.HexColor("#94A3B8"))
         c.drawString(18 * mm, 11 * mm, "Gerado automaticamente pelo Sistema de Orçamento Premium.")
-
-        now_text = datetime.now().strftime("%d/%m/%Y %H:%M")
-        c.drawRightString(width - 18 * mm, 11 * mm, f"Emitido em {now_text}")
+        c.drawRightString(width - 18 * mm, 11 * mm, f"Emitido em {datetime.now().strftime('%d/%m/%Y %H:%M')}")
 
     def new_page():
         add_page_footer()
@@ -80,7 +78,7 @@ def generate_pdf(quote_data):
     def draw_logo():
         logo_path = safe_str(quote_data.get("logo_path", "")).strip()
         x = 18 * mm
-        y = height - 74
+        y = height - 78
 
         if logo_path and os.path.exists(logo_path):
             try:
@@ -89,8 +87,8 @@ def generate_pdf(quote_data):
                     img,
                     x,
                     y,
-                    width=30 * mm,
-                    height=16 * mm,
+                    width=28 * mm,
+                    height=15 * mm,
                     mask="auto",
                     preserveAspectRatio=True,
                     anchor="sw",
@@ -99,17 +97,16 @@ def generate_pdf(quote_data):
             except Exception:
                 pass
 
-        # fallback: monograma menor e mais afastado
+        # fallback mais compacto
         c.setFillColor(colors.HexColor("#F5D06D"))
-        c.circle(x + 7, y + 7, 6.5, fill=1, stroke=0)
+        c.circle(x + 6, y + 6, 5.5, fill=1, stroke=0)
         c.setFillColor(colors.HexColor("#0B1020"))
-        c.setFont("Helvetica-Bold", 7)
-        c.drawCentredString(x + 7, y + 4.7, "SP")
+        c.setFont("Helvetica-Bold", 6.8)
+        c.drawCentredString(x + 6, y + 3.8, "SP")
 
     def draw_header():
         draw_page_bg()
 
-        # painel superior
         c.setFillColor(colors.HexColor("#0E1528"))
         c.roundRect(14 * mm, height - 104, width - 28 * mm, 96, 18, fill=1, stroke=0)
 
@@ -119,8 +116,8 @@ def generate_pdf(quote_data):
 
         draw_logo()
 
-        # título mais à direita para não colidir com o monograma
-        title_x = 42 * mm
+        # título mais afastado do logo
+        title_x = 50 * mm
         c.setFillColor(colors.HexColor("#F5D06D"))
         c.setFont("Helvetica-Bold", 21)
         c.drawString(title_x, height - 62, "ORÇAMENTO PREMIUM")
@@ -129,7 +126,6 @@ def generate_pdf(quote_data):
         c.setFillColor(colors.HexColor("#D1D5DB"))
         c.drawString(title_x, height - 78, "Proposta profissional gerada automaticamente pelo SaaS")
 
-        # meta à direita
         c.setFont("Helvetica-Bold", 10)
         c.setFillColor(colors.white)
         c.drawRightString(width - 18 * mm, height - 56, safe_str(quote_data.get("business_name", "Seu Negócio")))
@@ -278,46 +274,45 @@ def generate_pdf(quote_data):
         if not approve_url:
             approve_url = "https://orcamento-premium-prod.onrender.com"
 
-        # bloco mais alto e mais folgado
         box_h = 98
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setStrokeColor(colors.HexColor("#2D3A52"))
         c.roundRect(18 * mm, y - box_h, width - 36 * mm, box_h, 12, fill=1, stroke=1)
 
-        # QR maior e mais para dentro
+        # QR mais interno e menor
         qr_widget = qr.QrCodeWidget(approve_url)
         bounds = qr_widget.getBounds()
         qrw = bounds[2] - bounds[0]
         qrh = bounds[3] - bounds[1]
-        d = Drawing(38, 38, transform=[38.0 / qrw, 0, 0, 38.0 / qrh, 0, 0])
+        d = Drawing(34, 34, transform=[34.0 / qrw, 0, 0, 34.0 / qrh, 0, 0])
         d.add(qr_widget)
-        renderPDF.draw(d, c, 24, y - 74)
+        renderPDF.draw(d, c, 28, y - 73)
 
         c.setFont("Helvetica-Bold", 10)
         c.setFillColor(colors.HexColor("#F5D06D"))
-        c.drawString(76, y - 22, "Aprovar orçamento")
+        c.drawString(74, y - 22, "Aprovar orçamento")
 
-        c.setFont("Helvetica", 8.8)
+        c.setFont("Helvetica", 8.6)
         c.setFillColor(colors.white)
         msg = "Leia o QR Code ou use o link abaixo para aprovar rapidamente este orçamento."
-        draw_wrapped_text(msg, 76, y - 36, width - 188, font_size=8.8, leading=10.5, color=colors.white)
+        draw_wrapped_text(msg, 74, y - 36, width - 180, font_size=8.6, leading=10.2, color=colors.white)
 
         c.setFont("Helvetica", 7.8)
         c.setFillColor(colors.HexColor("#93C5FD"))
-        c.drawString(76, y - 58, approve_url[:88])
+        c.drawString(74, y - 58, approve_url[:84])
 
-        # botão maior, mais centralizado e sem corte
-        btn_w = 122
-        btn_h = 24
-        btn_x = width - 18 * mm - btn_w - 2
-        btn_y = y - 74
+        # botão dentro da área com folga
+        btn_w = 108
+        btn_h = 22
+        btn_x = width - 18 * mm - btn_w - 8
+        btn_y = y - 72
 
         c.setFillColor(colors.HexColor("#F5D06D"))
         c.roundRect(btn_x, btn_y, btn_w, btn_h, 8, fill=1, stroke=0)
 
-        c.setFont("Helvetica-Bold", 8.5)
+        c.setFont("Helvetica-Bold", 8.2)
         c.setFillColor(colors.HexColor("#0B1020"))
-        c.drawCentredString(btn_x + btn_w / 2, btn_y + 8, "APROVAR ORÇAMENTO")
+        c.drawCentredString(btn_x + btn_w / 2, btn_y + 7.2, "APROVAR ORÇAMENTO")
 
         c.linkURL(approve_url, (btn_x, btn_y, btn_x + btn_w, btn_y + btn_h), relative=0)
 
@@ -342,9 +337,9 @@ def generate_pdf(quote_data):
 
         return y - note_h - 10
 
-    # =========================
+    # =====================================================
     # DESENHO PRINCIPAL
-    # =========================
+    # =====================================================
 
     draw_header()
     y = height - 122
@@ -384,8 +379,6 @@ def generate_pdf(quote_data):
 
     y = draw_summary_box(y)
 
-    # se não houver espaço suficiente para aprovação + notas + assinatura,
-    # abre nova página para não cortar nada
     if y < 230:
         new_page()
         y = height - 122
@@ -398,7 +391,6 @@ def generate_pdf(quote_data):
 
     y = draw_notes(y)
 
-    # assinatura
     c.setFillColor(colors.white)
     c.setFont("Helvetica-Bold", 10)
     c.drawString(18 * mm, 58, "Assinatura do responsável:")
