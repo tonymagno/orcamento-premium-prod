@@ -9,7 +9,7 @@ from psycopg2.extras import RealDictCursor
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "TonyMag").strip()
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "TonyMag123!").strip()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "446190").strip()
 ADMIN_PLAN_NAME = "premium"
 ADMIN_MONTHLY_LIMIT = 999999
 ADMIN_EXPIRES_DAYS = 3650  # cerca de 10 anos
@@ -123,6 +123,19 @@ def init_db() -> None:
             payment_id TEXT UNIQUE,
             status TEXT NOT NULL,
             amount NUMERIC(12, 2) NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS admin_activities (
+            id BIGSERIAL PRIMARY KEY,
+            actor_username TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target_username TEXT,
+            details TEXT,
             created_at TEXT NOT NULL
         )
         """
@@ -675,6 +688,69 @@ def list_payments(limit: int = 100) -> list[dict]:
         """
         SELECT id, username, plan_name, payment_id, status, amount, created_at
         FROM payments
+        ORDER BY id DESC
+        LIMIT %s
+        """,
+        (int(limit),),
+    )
+
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+# =====================================================
+# HISTÓRICO ADMINISTRATIVO
+# =====================================================
+
+def log_admin_activity(
+    actor_username: str,
+    action: str,
+    target_username: Optional[str] = None,
+    details: Optional[str] = None,
+) -> bool:
+    actor_username = (actor_username or "").strip()
+    action = (action or "").strip()
+    target_username = (target_username or "").strip() if target_username else None
+    details = (details or "").strip() if details else None
+
+    if not actor_username or not action:
+        return False
+
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    try:
+        cur.execute(
+            """
+            INSERT INTO admin_activities (
+                actor_username, action, target_username, details, created_at
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (actor_username, action, target_username, details, _now_iso()),
+        )
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        return False
+    finally:
+        cur.close()
+        conn.close()
+
+
+def list_admin_activities(limit: int = 200) -> list[dict]:
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+
+    cur.execute(
+        """
+        SELECT id, actor_username, action, target_username, details, created_at
+        FROM admin_activities
         ORDER BY id DESC
         LIMIT %s
         """,

@@ -19,7 +19,16 @@ from billing import (
     usuario_eh_admin,
     pode_criar_orcamento,
 )
-from db import create_user, get_quotes, get_user, init_db, login_user, save_quote
+from db import (
+    create_user,
+    get_quotes,
+    get_user,
+    init_db,
+    login_user,
+    save_quote,
+    log_admin_activity,
+    list_admin_activities,
+)
 from pagamento_mp import mostrar_botao_pagamento
 
 # =====================================================
@@ -540,9 +549,14 @@ def adicionar_servico() -> None:
 
 
 def render_admin_panel() -> None:
-    from db import get_admin_summary, list_payments, list_users
+    from billing import ativar_plano, expirar_plano, tornar_admin, tornar_usuario_comum
 
     summary = get_admin_summary()
+    users_raw = list_admin_activities(0)  # só para garantir carregamento do módulo, ignorado
+    users_raw = []
+    payments_raw = []
+
+    from db import list_payments, list_users
     users_raw = list_users(500)
     payments_raw = list_payments(200)
 
@@ -682,11 +696,19 @@ def render_admin_panel() -> None:
     if user_options:
         selected_user = st.selectbox("Selecionar usuário", user_options)
 
+        old_row = get_user(selected_user) or {}
+
         action_cols = st.columns(3)
 
         with action_cols[0]:
             if st.button("Ativar mensal 30 dias", use_container_width=True):
                 if ativar_plano(selected_user, dias=30, monthly_limit=30, plan_name="mensal"):
+                    log_admin_activity(
+                        st.session_state.user,
+                        "ativar_plano_mensal",
+                        selected_user,
+                        f"old_plan={old_row.get('plan_name')} old_limit={old_row.get('monthly_limit')} -> new_plan=mensal limit=30",
+                    )
                     st.success(f"Plano mensal ativado para {selected_user}.")
                     st.rerun()
                 else:
@@ -695,6 +717,12 @@ def render_admin_panel() -> None:
         with action_cols[1]:
             if st.button("Ativar premium", use_container_width=True):
                 if ativar_plano(selected_user, dias=3650, monthly_limit=999999, plan_name="premium"):
+                    log_admin_activity(
+                        st.session_state.user,
+                        "ativar_plano_premium",
+                        selected_user,
+                        f"old_plan={old_row.get('plan_name')} old_limit={old_row.get('monthly_limit')} -> new_plan=premium limit=999999",
+                    )
                     st.success(f"Plano premium ativado para {selected_user}.")
                     st.rerun()
                 else:
@@ -703,6 +731,12 @@ def render_admin_panel() -> None:
         with action_cols[2]:
             if st.button("Expirar acesso", use_container_width=True):
                 if expirar_plano(selected_user):
+                    log_admin_activity(
+                        st.session_state.user,
+                        "expirar_acesso",
+                        selected_user,
+                        f"old_plan={old_row.get('plan_name')} old_expires={old_row.get('plan_expires')}",
+                    )
                     st.success(f"Acesso expirado para {selected_user}.")
                     st.rerun()
                 else:
@@ -728,6 +762,21 @@ def render_admin_panel() -> None:
         st.dataframe(pd.DataFrame(summary["expiring_soon"]), use_container_width=True, hide_index=True)
     else:
         st.info("Nenhuma assinatura vencendo nos próximos 7 dias.")
+
+    st.divider()
+
+    st.markdown("### Histórico de atividades do administrador")
+    activities = list_admin_activities(200)
+    if activities:
+        act_df = pd.DataFrame(activities)
+        st.dataframe(act_df, use_container_width=True, hide_index=True)
+
+        if not act_df.empty:
+            activity_user_options = sorted({str(x) for x in act_df["actor_username"].fillna("").tolist() if str(x).strip()})
+            if activity_user_options:
+                st.caption("Ações registradas por administrador com data, alvo e detalhes.")
+    else:
+        st.info("Nenhuma atividade administrativa registrada ainda.")
 
 
 def render_upgrade_banner(user: str, user_row: dict) -> None:
