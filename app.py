@@ -28,6 +28,7 @@ from db import (
     save_quote,
     log_admin_activity,
     list_admin_activities,
+    get_admin_summary,
 )
 from pagamento_mp import mostrar_botao_pagamento
 
