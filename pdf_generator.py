@@ -18,9 +18,9 @@ def generate_pdf(quote_data):
     c = canvas.Canvas(buffer, pagesize=A4)
     width, height = A4
 
-    # =====================================================
+    # =========================
     # HELPERS
-    # =====================================================
+    # =========================
 
     def brl(value):
         try:
@@ -56,10 +56,6 @@ def generate_pdf(quote_data):
             y -= leading
         return y
 
-    def draw_page_bg():
-        c.setFillColor(colors.HexColor("#070B16"))
-        c.rect(0, 0, width, height, fill=1, stroke=0)
-
     def add_page_footer():
         c.setStrokeColor(colors.HexColor("#263247"))
         c.setLineWidth(0.6)
@@ -72,50 +68,68 @@ def generate_pdf(quote_data):
         now_text = datetime.now().strftime("%d/%m/%Y %H:%M")
         c.drawRightString(width - 18 * mm, 11 * mm, f"Emitido em {now_text}")
 
+    def new_page():
+        add_page_footer()
+        c.showPage()
+        draw_header()
+
+    def draw_page_bg():
+        c.setFillColor(colors.HexColor("#070B16"))
+        c.rect(0, 0, width, height, fill=1, stroke=0)
+
     def draw_logo():
         logo_path = safe_str(quote_data.get("logo_path", "")).strip()
         x = 18 * mm
-        y = height - 76
+        y = height - 74
 
         if logo_path and os.path.exists(logo_path):
             try:
                 img = ImageReader(logo_path)
-                c.drawImage(img, x, y, width=34 * mm, height=18 * mm, mask="auto", preserveAspectRatio=True, anchor='sw')
+                c.drawImage(
+                    img,
+                    x,
+                    y,
+                    width=30 * mm,
+                    height=16 * mm,
+                    mask="auto",
+                    preserveAspectRatio=True,
+                    anchor="sw",
+                )
                 return
             except Exception:
                 pass
 
-        # Fallback monograma elegante
-        c.setFillColor(colors.HexColor("#F5D06F"))
-        c.circle(x + 10, y + 9, 9, fill=1, stroke=0)
+        # fallback: monograma menor e mais afastado
+        c.setFillColor(colors.HexColor("#F5D06D"))
+        c.circle(x + 7, y + 7, 6.5, fill=1, stroke=0)
         c.setFillColor(colors.HexColor("#0B1020"))
-        c.setFont("Helvetica-Bold", 10)
-        c.drawCentredString(x + 10, y + 6, "SP")
+        c.setFont("Helvetica-Bold", 7)
+        c.drawCentredString(x + 7, y + 4.7, "SP")
 
     def draw_header():
         draw_page_bg()
 
-        # Top panel
+        # painel superior
         c.setFillColor(colors.HexColor("#0E1528"))
         c.roundRect(14 * mm, height - 104, width - 28 * mm, 96, 18, fill=1, stroke=0)
 
-        # Accent line
-        c.setStrokeColor(colors.HexColor("#F5D06F"))
+        c.setStrokeColor(colors.HexColor("#F5D06D"))
         c.setLineWidth(1.2)
         c.line(18 * mm, height - 107, width - 18 * mm, height - 107)
 
         draw_logo()
 
-        # Title
-        c.setFillColor(colors.HexColor("#F5D06F"))
-        c.setFont("Helvetica-Bold", 22)
-        c.drawString(18 * mm, height - 62, "ORÇAMENTO PREMIUM")
+        # título mais à direita para não colidir com o monograma
+        title_x = 42 * mm
+        c.setFillColor(colors.HexColor("#F5D06D"))
+        c.setFont("Helvetica-Bold", 21)
+        c.drawString(title_x, height - 62, "ORÇAMENTO PREMIUM")
 
         c.setFont("Helvetica", 10)
         c.setFillColor(colors.HexColor("#D1D5DB"))
-        c.drawString(18 * mm, height - 78, "Proposta profissional gerada automaticamente pelo SaaS")
+        c.drawString(title_x, height - 78, "Proposta profissional gerada automaticamente pelo SaaS")
 
-        # Business / client meta
+        # meta à direita
         c.setFont("Helvetica-Bold", 10)
         c.setFillColor(colors.white)
         c.drawRightString(width - 18 * mm, height - 56, safe_str(quote_data.get("business_name", "Seu Negócio")))
@@ -127,62 +141,57 @@ def generate_pdf(quote_data):
 
     def draw_meta_cards(y):
         card_w = (width - (18 * mm * 2) - 10) / 2
-        card_h = 62
+        card_h = 56
 
-        # Card 1
         x1 = 18 * mm
         c.setFillColor(colors.HexColor("#10192C"))
         c.setStrokeColor(colors.HexColor("#2D3A52"))
         c.roundRect(x1, y - card_h, card_w, card_h, 12, fill=1, stroke=1)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.drawString(x1 + 12, y - 18, "Dados do cliente")
 
         c.setFont("Helvetica", 9)
         c.setFillColor(colors.white)
-        c.drawString(x1 + 12, y - 34, f"Nome: {safe_str(quote_data.get('client_name', ''))}")
-        c.drawString(x1 + 12, y - 48, f"Contato: {safe_str(quote_data.get('whatsapp', ''))}")
+        c.drawString(x1 + 12, y - 33, f"Nome: {safe_str(quote_data.get('client_name', ''))}")
+        c.drawString(x1 + 12, y - 46, f"Contato: {safe_str(quote_data.get('whatsapp', ''))}")
 
-        # Card 2
         x2 = x1 + card_w + 10
         c.setFillColor(colors.HexColor("#10192C"))
         c.setStrokeColor(colors.HexColor("#2D3A52"))
         c.roundRect(x2, y - card_h, card_w, card_h, 12, fill=1, stroke=1)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.drawString(x2 + 12, y - 18, "Dados do orçamento")
 
         c.setFont("Helvetica", 9)
         c.setFillColor(colors.white)
-        c.drawString(x2 + 12, y - 34, f"Data: {datetime.now().strftime('%d/%m/%Y')}")
-        c.drawString(x2 + 12, y - 48, "Status: Aguardando aprovação")
+        c.drawString(x2 + 12, y - 33, f"Data: {datetime.now().strftime('%d/%m/%Y')}")
+        c.drawString(x2 + 12, y - 46, "Status: Aguardando aprovação")
 
-        return y - card_h - 16
+        return y - card_h - 14
 
     def draw_validity_box(y):
         valid_until = safe_str(quote_data.get("valid_until", "")).strip()
         if not valid_until:
-            try:
-                valid_until = (datetime.now() + timedelta(days=7)).strftime("%d/%m/%Y")
-            except Exception:
-                valid_until = "7 dias"
+            valid_until = (datetime.now() + timedelta(days=7)).strftime("%d/%m/%Y")
 
-        box_h = 42
+        box_h = 38
         c.setFillColor(colors.HexColor("#0F172A"))
-        c.setStrokeColor(colors.HexColor("#F5D06F"))
+        c.setStrokeColor(colors.HexColor("#F5D06D"))
         c.roundRect(18 * mm, y - box_h, width - 36 * mm, box_h, 10, fill=1, stroke=1)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
-        c.drawString(30, y - 16, "Validade do orçamento")
+        c.setFillColor(colors.HexColor("#F5D06D"))
+        c.drawString(30, y - 15, "Validade do orçamento")
 
         c.setFont("Helvetica", 9)
         c.setFillColor(colors.white)
-        c.drawString(30, y - 30, f"Válido até: {valid_until}")
+        c.drawString(30, y - 28, f"Válido até: {valid_until}")
 
-        return y - box_h - 14
+        return y - box_h - 12
 
     def draw_table_header(y):
         c.setFillColor(colors.HexColor("#10192C"))
@@ -196,9 +205,9 @@ def generate_pdf(quote_data):
         c.drawString(width - 185, y - 15, "UNITÁRIO")
         c.drawString(width - 110, y - 15, "TOTAL")
 
-        return y - 30
+        return y - 28
 
-    def draw_service_row(y, item, row_h=22, alt=False):
+    def draw_service_row(y, item, row_h=20, alt=False):
         servico = safe_str(item.get("servico", ""))
         quantidade = int(item.get("quantidade", 1) or 1)
         preco_unitario = float(item.get("preco_unitario", 0.0) or 0.0)
@@ -214,18 +223,18 @@ def generate_pdf(quote_data):
 
         max_servico_w = width - 36 * mm - 180
         lines = wrap_text(servico, "Helvetica", 9, max_servico_w)
-        text_y = y - 13
+        text_y = y - 12.5
 
         for line in lines[:2]:
             c.drawString(24, text_y, line)
-            text_y -= 10
+            text_y -= 9.5
 
         c.setFillColor(colors.HexColor("#E5E7EB"))
-        c.drawString(width - 230, y - 13, str(quantidade))
-        c.drawRightString(width - 120, y - 13, brl(preco_unitario))
-        c.drawRightString(width - 32, y - 13, brl(total_item))
+        c.drawString(width - 230, y - 12.5, str(quantidade))
+        c.drawRightString(width - 120, y - 12.5, brl(preco_unitario))
+        c.drawRightString(width - 32, y - 12.5, brl(total_item))
 
-        return y - row_h - 6
+        return y - row_h - 5
 
     def draw_summary_box(y):
         subtotal = float(quote_data.get("subtotal", 0.0) or 0.0)
@@ -233,9 +242,9 @@ def generate_pdf(quote_data):
         extra_fee = float(quote_data.get("extra_fee", 0.0) or 0.0)
         total = float(quote_data.get("total", subtotal - discount + extra_fee) or (subtotal - discount + extra_fee))
 
-        box_h = 92
+        box_h = 84
         c.setFillColor(colors.HexColor("#10192C"))
-        c.setStrokeColor(colors.HexColor("#F5D06F"))
+        c.setStrokeColor(colors.HexColor("#F5D06D"))
         c.roundRect(18 * mm, y - box_h, width - 36 * mm, box_h, 12, fill=1, stroke=1)
 
         left_x = 18 * mm + 12
@@ -246,97 +255,96 @@ def generate_pdf(quote_data):
         c.drawString(left_x, y - 18, "Subtotal")
         c.drawRightString(right_x, y - 18, brl(subtotal))
 
-        c.drawString(left_x, y - 34, "Desconto")
-        c.drawRightString(right_x, y - 34, brl(discount))
+        c.drawString(left_x, y - 33, "Desconto")
+        c.drawRightString(right_x, y - 33, brl(discount))
 
-        c.drawString(left_x, y - 50, "Taxa extra")
-        c.drawRightString(right_x, y - 50, brl(extra_fee))
+        c.drawString(left_x, y - 48, "Taxa extra")
+        c.drawRightString(right_x, y - 48, brl(extra_fee))
 
         c.setStrokeColor(colors.HexColor("#24344A"))
-        c.line(18 * mm + 10, y - 60, width - 18 * mm - 10, y - 60)
+        c.line(18 * mm + 10, y - 57, width - 18 * mm - 10, y - 57)
 
         c.setFont("Helvetica-Bold", 13)
-        c.setFillColor(colors.HexColor("#F5D06F"))
-        c.drawString(left_x, y - 78, "TOTAL FINAL")
-        c.drawRightString(right_x, y - 78, brl(total))
+        c.setFillColor(colors.HexColor("#F5D06D"))
+        c.drawString(left_x, y - 74, "TOTAL FINAL")
+        c.drawRightString(right_x, y - 74, brl(total))
 
-        return y - box_h - 16
+        return y - box_h - 14
 
     def draw_qr_and_approval(y):
         approve_url = safe_str(quote_data.get("approve_url", "")).strip()
         if not approve_url:
             approve_url = safe_str(quote_data.get("share_url", "")).strip()
-
         if not approve_url:
             approve_url = "https://orcamento-premium-prod.onrender.com"
 
-        box_h = 110
+        # bloco mais alto e mais folgado
+        box_h = 98
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setStrokeColor(colors.HexColor("#2D3A52"))
         c.roundRect(18 * mm, y - box_h, width - 36 * mm, box_h, 12, fill=1, stroke=1)
 
-        # QR Code
+        # QR maior e mais para dentro
         qr_widget = qr.QrCodeWidget(approve_url)
         bounds = qr_widget.getBounds()
         qrw = bounds[2] - bounds[0]
         qrh = bounds[3] - bounds[1]
-        d = Drawing(42, 42, transform=[42.0 / qrw, 0, 0, 42.0 / qrh, 0, 0])
+        d = Drawing(38, 38, transform=[38.0 / qrw, 0, 0, 38.0 / qrh, 0, 0])
         d.add(qr_widget)
-        renderPDF.draw(d, c, 28, y - 88)
+        renderPDF.draw(d, c, 24, y - 74)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
-        c.drawString(78, y - 24, "Aprovar orçamento")
+        c.setFillColor(colors.HexColor("#F5D06D"))
+        c.drawString(76, y - 22, "Aprovar orçamento")
 
-        c.setFont("Helvetica", 9)
+        c.setFont("Helvetica", 8.8)
         c.setFillColor(colors.white)
         msg = "Leia o QR Code ou use o link abaixo para aprovar rapidamente este orçamento."
-        draw_wrapped_text(msg, 78, y - 40, width - 120, font_size=9, leading=11, color=colors.white)
+        draw_wrapped_text(msg, 76, y - 36, width - 188, font_size=8.8, leading=10.5, color=colors.white)
 
-        # Link visível
-        c.setFont("Helvetica", 8)
+        c.setFont("Helvetica", 7.8)
         c.setFillColor(colors.HexColor("#93C5FD"))
-        c.drawString(78, y - 64, approve_url[:92])
+        c.drawString(76, y - 58, approve_url[:88])
 
-        # Botão visual
-        btn_x = width - 18 * mm - 118
-        btn_y = y - 86
-        btn_w = 110
-        btn_h = 26
+        # botão maior, mais centralizado e sem corte
+        btn_w = 122
+        btn_h = 24
+        btn_x = width - 18 * mm - btn_w - 2
+        btn_y = y - 74
 
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.roundRect(btn_x, btn_y, btn_w, btn_h, 8, fill=1, stroke=0)
 
-        c.setFont("Helvetica-Bold", 10)
+        c.setFont("Helvetica-Bold", 8.5)
         c.setFillColor(colors.HexColor("#0B1020"))
         c.drawCentredString(btn_x + btn_w / 2, btn_y + 8, "APROVAR ORÇAMENTO")
 
         c.linkURL(approve_url, (btn_x, btn_y, btn_x + btn_w, btn_y + btn_h), relative=0)
 
-        return y - box_h - 16
+        return y - box_h - 14
 
     def draw_notes(y):
-        note_h = 56
+        note_h = 48
         c.setFillColor(colors.HexColor("#0B1220"))
         c.setStrokeColor(colors.HexColor("#2D3A52"))
         c.roundRect(18 * mm, y - note_h, width - 36 * mm, note_h, 10, fill=1, stroke=1)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
-        c.drawString(30, y - 16, "Observações")
+        c.setFillColor(colors.HexColor("#F5D06D"))
+        c.drawString(30, y - 15, "Observações")
 
-        c.setFont("Helvetica", 9)
+        c.setFont("Helvetica", 8.8)
         c.setFillColor(colors.white)
         obs = safe_str(quote_data.get("notes", ""))
         if not obs.strip():
             obs = "Este orçamento foi gerado automaticamente e pode ser revisado antes da aprovação final."
-        draw_wrapped_text(obs, 30, y - 30, width - 60, font_size=9, leading=11, color=colors.white)
+        draw_wrapped_text(obs, 30, y - 28, width - 60, font_size=8.8, leading=10.5, color=colors.white)
 
         return y - note_h - 10
 
-    # =====================================================
-    # DRAW
-    # =====================================================
+    # =========================
+    # DESENHO PRINCIPAL
+    # =========================
 
     draw_header()
     y = height - 122
@@ -362,45 +370,39 @@ def generate_pdf(quote_data):
             "total_item": total_item,
         }
 
-        if y < 200:
-            add_page_footer()
-            c.showPage()
-            draw_header()
+        if y < 190:
+            new_page()
             y = height - 122
             y = draw_table_header(y)
 
         y = draw_service_row(y, row_item, alt=alt)
         alt = not alt
 
-    if y < 210:
-        add_page_footer()
-        c.showPage()
-        draw_header()
+    if y < 195:
+        new_page()
         y = height - 122
 
     y = draw_summary_box(y)
 
-    if y < 150:
-        add_page_footer()
-        c.showPage()
-        draw_header()
+    # se não houver espaço suficiente para aprovação + notas + assinatura,
+    # abre nova página para não cortar nada
+    if y < 230:
+        new_page()
         y = height - 122
 
     y = draw_qr_and_approval(y)
 
-    if y < 120:
-        add_page_footer()
-        c.showPage()
-        draw_header()
+    if y < 135:
+        new_page()
         y = height - 122
 
     y = draw_notes(y)
 
-    # Assinatura
+    # assinatura
     c.setFillColor(colors.white)
     c.setFont("Helvetica-Bold", 10)
     c.drawString(18 * mm, 58, "Assinatura do responsável:")
-    c.setStrokeColor(colors.HexColor("#F5D06F"))
+    c.setStrokeColor(colors.HexColor("#F5D06D"))
     c.line(18 * mm, 52, 85 * mm, 52)
 
     c.setFont("Helvetica", 9)
