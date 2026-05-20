@@ -332,7 +332,6 @@ def generate_pdf(quote_data):
         return y - box_h - 12
 
     def notes_and_signature():
-        # nota e assinatura em posições fixas para não sobrepor o rodapé
         note_y = 110 * mm
         sig_y = 42 * mm
 
@@ -366,10 +365,6 @@ def generate_pdf(quote_data):
         c.setFont("Helvetica-Oblique", 8)
         c.setFillColor(colors.HexColor("#94A3B8"))
         c.drawRightString(width - 18 * mm, sig_y - 10, "SaaS Orçamento Premium")
-
-    # =====================================================
-    # PÁGINA 1
-    # =====================================================
 
     draw_header()
     y = height - 122
@@ -408,11 +403,6 @@ def generate_pdf(quote_data):
         y = height - 122
 
     y = summary_box(y)
-
-    # =====================================================
-    # PÁGINA 2 - APROVAÇÃO / OBS / ASSINATURA
-    # =====================================================
-
     approval_page()
     notes_and_signature()
 
