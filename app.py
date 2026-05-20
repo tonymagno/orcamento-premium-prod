@@ -76,6 +76,7 @@ def init_state() -> None:
         "discount": 0.0,
         "extra_fee": 0.0,
         "quote_notes": "",
+        "clear_service_form": False,
     }
 
     for key, value in defaults.items():
@@ -259,7 +260,7 @@ def generate_pdf(quote_data):
             except Exception:
                 pass
 
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.circle(x + 10, y + 9, 9, fill=1, stroke=0)
         c.setFillColor(colors.HexColor("#0B1020"))
         c.setFont("Helvetica-Bold", 10)
@@ -271,13 +272,13 @@ def generate_pdf(quote_data):
         c.setFillColor(colors.HexColor("#0E1528"))
         c.roundRect(14 * mm, height - 104, width - 28 * mm, 96, 18, fill=1, stroke=0)
 
-        c.setStrokeColor(colors.HexColor("#F5D06F"))
+        c.setStrokeColor(colors.HexColor("#F5D06D"))
         c.setLineWidth(1.2)
         c.line(18 * mm, height - 107, width - 18 * mm, height - 107)
 
         draw_logo()
 
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.setFont("Helvetica-Bold", 22)
         c.drawString(18 * mm, height - 62, "ORÇAMENTO PREMIUM")
 
@@ -304,7 +305,7 @@ def generate_pdf(quote_data):
         c.roundRect(x1, y - card_h, card_w, card_h, 12, fill=1, stroke=1)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.drawString(x1 + 12, y - 18, "Dados do cliente")
 
         c.setFont("Helvetica", 9)
@@ -318,7 +319,7 @@ def generate_pdf(quote_data):
         c.roundRect(x2, y - card_h, card_w, card_h, 12, fill=1, stroke=1)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.drawString(x2 + 12, y - 18, "Dados do orçamento")
 
         c.setFont("Helvetica", 9)
@@ -335,11 +336,11 @@ def generate_pdf(quote_data):
 
         box_h = 42
         c.setFillColor(colors.HexColor("#0F172A"))
-        c.setStrokeColor(colors.HexColor("#F5D06F"))
+        c.setStrokeColor(colors.HexColor("#F5D06D"))
         c.roundRect(18 * mm, y - box_h, width - 36 * mm, box_h, 10, fill=1, stroke=1)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.drawString(30, y - 16, "Validade do orçamento")
 
         c.setFont("Helvetica", 9)
@@ -399,7 +400,7 @@ def generate_pdf(quote_data):
 
         box_h = 92
         c.setFillColor(colors.HexColor("#10192C"))
-        c.setStrokeColor(colors.HexColor("#F5D06F"))
+        c.setStrokeColor(colors.HexColor("#F5D06D"))
         c.roundRect(18 * mm, y - box_h, width - 36 * mm, box_h, 12, fill=1, stroke=1)
 
         left_x = 18 * mm + 12
@@ -447,7 +448,7 @@ def generate_pdf(quote_data):
         renderPDF.draw(d, c, 28, y - 88)
 
         c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(colors.HexColor("#F5D06F"))
+        c.setFillColor(colors.HexColor("#F5D06D"))
         c.drawString(78, y - 24, "Aprovar orçamento")
 
         c.setFont("Helvetica", 9)
@@ -653,7 +654,7 @@ def render_login() -> None:
         unsafe_allow_html=True,
     )
 
-    st.session_state.auth_mode = st.radio(
+    auth_mode = st.radio(
         "Acesso",
         ["Entrar", "Cadastrar"],
         horizontal=True,
@@ -666,7 +667,7 @@ def render_login() -> None:
     col1, col2 = st.columns(2)
 
     with col1:
-        if st.session_state.auth_mode == "Cadastrar":
+        if auth_mode == "Cadastrar":
             if st.button("Criar conta", use_container_width=True):
                 if not username.strip() or not password.strip():
                     st.error("Preencha usuário e senha.")
@@ -796,10 +797,8 @@ def render_paywall() -> None:
 # APP PREMIUM
 # =====================================================
 
-def limpar_formulario_servico() -> None:
-    st.session_state.service_desc = ""
-    st.session_state.service_qty = 1
-    st.session_state.service_price = 0.0
+def solicitar_limpeza_formulario_servico() -> None:
+    st.session_state["clear_service_form"] = True
 
 
 def adicionar_servico() -> bool:
@@ -815,7 +814,7 @@ def adicionar_servico() -> bool:
         }
     )
 
-    limpar_formulario_servico()
+    solicitar_limpeza_formulario_servico()
     return True
 
 
@@ -1113,6 +1112,13 @@ def render_premium_app() -> None:
             )
 
             st.subheader("Adicionar serviço")
+
+            if st.session_state.get("clear_service_form"):
+                st.session_state.service_desc = ""
+                st.session_state.service_qty = 1
+                st.session_state.service_price = 0.0
+                st.session_state["clear_service_form"] = False
+
             st.text_input(
                 "Descrição do serviço",
                 placeholder="Ex.: Extensão de cílios",
