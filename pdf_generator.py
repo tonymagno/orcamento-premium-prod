@@ -420,9 +420,316 @@ def generate_pdf(quote_data):
 
     y = summary_box(y)
 
-    # Página 2
-    page2_approval_notes_signature()
+    # =========================================================
+# FINALIZA PRIMEIRA PÁGINA
+# =========================================================
 
-    c.save()
-    buffer.seek(0)
-    return buffer
+footer()
+
+# =========================================================
+# SEGUNDA PÁGINA
+# =========================================================
+
+c.showPage()
+
+page_bg()
+
+approve_url = quote_data.get("approve_url") or APP_URL
+
+# =========================================================
+# TÍTULO
+# =========================================================
+
+c.setFont("Helvetica-Bold", 22)
+c.setFillColor(colors.HexColor("#F5D06D"))
+
+c.drawString(
+    40,
+    height - 60,
+    "APROVAÇÃO DO ORÇAMENTO"
+)
+
+c.setFont("Helvetica", 11)
+c.setFillColor(colors.white)
+
+c.drawString(
+    40,
+    height - 82,
+    "Escaneie o QR Code ou clique no botão abaixo."
+)
+
+# =========================================================
+# BOX PRINCIPAL
+# =========================================================
+
+box_x = 40
+box_y = height - 320
+
+box_w = width - 80
+box_h = 190
+
+c.setFillColor(colors.HexColor("#10192C"))
+c.setStrokeColor(colors.HexColor("#2D3A52"))
+
+c.roundRect(
+    box_x,
+    box_y,
+    box_w,
+    box_h,
+    16,
+    fill=1,
+    stroke=1
+)
+
+# =========================================================
+# QR CODE
+# =========================================================
+
+qr_widget = qr.QrCodeWidget(approve_url)
+
+bounds = qr_widget.getBounds()
+
+qr_w = bounds[2] - bounds[0]
+qr_h = bounds[3] - bounds[1]
+
+qr_size = 85
+
+drawing = Drawing(
+    qr_size,
+    qr_size,
+    transform=[
+        qr_size / qr_w,
+        0,
+        0,
+        qr_size / qr_h,
+        0,
+        0
+    ]
+)
+
+drawing.add(qr_widget)
+
+renderPDF.draw(
+    drawing,
+    c,
+    box_x + 30,
+    box_y + 55
+)
+
+# =========================================================
+# TEXTO
+# =========================================================
+
+text_x = box_x + 150
+
+c.setFont("Helvetica-Bold", 15)
+c.setFillColor(colors.HexColor("#F5D06D"))
+
+c.drawString(
+    text_x,
+    box_y + 145,
+    "Aprovar orçamento"
+)
+
+c.setFont("Helvetica", 11)
+c.setFillColor(colors.white)
+
+c.drawString(
+    text_x,
+    box_y + 118,
+    "O cliente pode abrir a página de aprovação"
+)
+
+c.drawString(
+    text_x,
+    box_y + 100,
+    "clicando no botão abaixo."
+)
+
+c.drawString(
+    text_x,
+    box_y + 82,
+    "Após isso o sistema poderá registrar"
+)
+
+c.drawString(
+    text_x,
+    box_y + 64,
+    "a aprovação oficialmente."
+)
+
+# =========================================================
+# LINK
+# =========================================================
+
+c.setFont("Helvetica", 8)
+
+c.setFillColor(colors.HexColor("#93C5FD"))
+
+c.drawString(
+    text_x,
+    box_y + 38,
+    approve_url[:75]
+)
+
+# =========================================================
+# BOTÃO
+# =========================================================
+
+btn_w = 190
+btn_h = 38
+
+btn_x = text_x
+btn_y = box_y + 5
+
+c.setFillColor(colors.HexColor("#F5D06D"))
+
+c.roundRect(
+    btn_x,
+    btn_y,
+    btn_w,
+    btn_h,
+    10,
+    fill=1,
+    stroke=0
+)
+
+c.setFont("Helvetica-Bold", 12)
+
+c.setFillColor(colors.HexColor("#0B1020"))
+
+c.drawCentredString(
+    btn_x + (btn_w / 2),
+    btn_y + 14,
+    "ABRIR APROVAÇÃO"
+)
+
+c.linkURL(
+    approve_url,
+    (
+        btn_x,
+        btn_y,
+        btn_x + btn_w,
+        btn_y + btn_h
+    ),
+    relative=0
+)
+
+# =========================================================
+# OBSERVAÇÕES
+# =========================================================
+
+obs_y = box_y - 120
+
+c.setFillColor(colors.HexColor("#10192C"))
+c.setStrokeColor(colors.HexColor("#2D3A52"))
+
+c.roundRect(
+    40,
+    obs_y,
+    width - 80,
+    90,
+    14,
+    fill=1,
+    stroke=1
+)
+
+c.setFont("Helvetica-Bold", 13)
+c.setFillColor(colors.HexColor("#F5D06D"))
+
+c.drawString(
+    55,
+    obs_y + 60,
+    "Observações"
+)
+
+obs = quote_data.get("notes") or (
+    "Este orçamento foi gerado automaticamente "
+    "e poderá ser revisado antes da aprovação final."
+)
+
+c.setFont("Helvetica", 10)
+c.setFillColor(colors.white)
+
+c.drawString(
+    55,
+    obs_y + 35,
+    obs[:120]
+)
+
+# =========================================================
+# ASSINATURA
+# =========================================================
+
+sign_y = 120
+
+c.setFont("Helvetica-Bold", 13)
+c.setFillColor(colors.white)
+
+c.drawString(
+    50,
+    sign_y + 45,
+    "Assinatura do responsável:"
+)
+
+c.setStrokeColor(colors.HexColor("#F5D06D"))
+
+c.line(
+    50,
+    sign_y + 30,
+    300,
+    sign_y + 30
+)
+
+c.setFont("Helvetica", 10)
+
+c.drawString(
+    50,
+    sign_y + 5,
+    "Nome: _______________________________"
+)
+
+c.drawString(
+    50,
+    sign_y - 15,
+    "Data: ____ / ____ / ______"
+)
+
+# =========================================================
+# FOOTER
+# =========================================================
+
+c.setStrokeColor(colors.HexColor("#263247"))
+
+c.line(
+    40,
+    40,
+    width - 40,
+    40
+)
+
+c.setFont("Helvetica", 8)
+
+c.setFillColor(colors.HexColor("#94A3B8"))
+
+c.drawString(
+    40,
+    24,
+    "Gerado automaticamente pelo Sistema de Orçamento Premium."
+)
+
+c.drawRightString(
+    width - 40,
+    24,
+    f"Emitido em {datetime.now().strftime('%d/%m/%Y %H:%M')}"
+)
+
+# =========================================================
+# FINALIZA PDF
+# =========================================================
+
+c.save()
+
+buffer.seek(0)
+
+return buffer
