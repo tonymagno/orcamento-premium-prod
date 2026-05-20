@@ -62,11 +62,6 @@ def generate_pdf(quote_data):
         c.drawString(18 * mm, 11 * mm, "Gerado automaticamente pelo Sistema de Orçamento Premium.")
         c.drawRightString(width - 18 * mm, 11 * mm, f"Emitido em {datetime.now().strftime('%d/%m/%Y %H:%M')}")
 
-    def new_page():
-        footer()
-        c.showPage()
-        draw_header()
-
     def bg():
         c.setFillColor(colors.HexColor("#070B16"))
         c.rect(0, 0, width, height, fill=1, stroke=0)
@@ -261,9 +256,10 @@ def generate_pdf(quote_data):
 
         return y - box_h - 12
 
-    def approval_page():
-        new_page()
-        y = height - 122
+    def approval_and_notes_page():
+        footer()
+        c.showPage()
+        bg()
 
         approve_url = safe_str(quote_data.get("approve_url", "")).strip()
         if not approve_url:
@@ -271,100 +267,116 @@ def generate_pdf(quote_data):
         if not approve_url:
             approve_url = "https://orcamento-premium-prod.onrender.com"
 
+        # topo da página 2
         c.setFont("Helvetica-Bold", 15)
         c.setFillColor(colors.HexColor("#F5D06D"))
-        c.drawString(18 * mm, y, "Aprovação do orçamento")
+        c.drawString(18 * mm, height - 28 * mm, "Aprovação do orçamento")
 
         c.setFont("Helvetica", 9)
         c.setFillColor(colors.white)
-        c.drawString(18 * mm, y - 14, "O botão deve abrir a página de confirmação do orçamento.")
-        c.drawString(18 * mm, y - 26, "Na tela de aprovação é que o sistema registra a confirmação no banco.")
+        c.drawString(18 * mm, height - 35 * mm, "Use o QR Code ou o botão para abrir a página de aprovação.")
+        c.drawString(18 * mm, height - 41 * mm, "A confirmação real precisa ser gravada na rota de aprovação do sistema.")
 
-        y -= 40
+        # caixa de aprovação
+        card_x = 18 * mm
+        card_w = width - 36 * mm
+        card_h = 50 * mm
+        card_top = height - 50 * mm
 
-        box_h = 96
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setStrokeColor(colors.HexColor("#2D3A52"))
-        c.roundRect(18 * mm, y - box_h, width - 36 * mm, box_h, 12, fill=1, stroke=1)
+        c.roundRect(card_x, card_top - card_h, card_w, card_h, 12, fill=1, stroke=1)
 
+        # QR dentro da caixa
         qr_widget = qr.QrCodeWidget(approve_url)
         bounds = qr_widget.getBounds()
         qrw = bounds[2] - bounds[0]
         qrh = bounds[3] - bounds[1]
-        d = Drawing(34, 34, transform=[34.0 / qrw, 0, 0, 34.0 / qrh, 0, 0])
-        d.add(qr_widget)
-        renderPDF.draw(d, c, 28, y - 71)
+        qr_size = 28 * mm
 
+        d = Drawing(qr_size, qr_size, transform=[qr_size / qrw, 0, 0, qr_size / qrh, 0, 0])
+        d.add(qr_widget)
+        renderPDF.draw(d, c, card_x + 6 * mm, card_top - 36 * mm)
+
+        text_x = card_x + 40 * mm
         c.setFont("Helvetica-Bold", 10)
         c.setFillColor(colors.HexColor("#F5D06D"))
-        c.drawString(74, y - 22, "Leia o QR Code")
+        c.drawString(text_x, card_top - 12 * mm, "Leia o QR Code")
 
-        c.setFont("Helvetica", 8.6)
+        c.setFont("Helvetica", 8.4)
         c.setFillColor(colors.white)
         draw_wrapped_text(
             "Ou clique no botão ao lado para abrir a página de aprovação do orçamento.",
-            74,
-            y - 36,
-            width - 180,
-            font_size=8.6,
-            leading=10.2,
+            text_x,
+            card_top - 18 * mm,
+            card_w - 78 * mm,
+            font_size=8.4,
+            leading=10,
             color=colors.white,
         )
 
-        c.setFont("Helvetica", 7.8)
+        c.setFont("Helvetica", 7.6)
         c.setFillColor(colors.HexColor("#93C5FD"))
-        c.drawString(74, y - 58, approve_url[:84])
+        c.drawString(text_x, card_top - 33 * mm, approve_url[:86])
 
-        btn_w = 110
-        btn_h = 22
-        btn_x = width - 18 * mm - btn_w - 8
-        btn_y = y - 72
+        btn_w = 42 * mm
+        btn_h = 11 * mm
+        btn_x = card_x + card_w - btn_w - 6 * mm
+        btn_y = card_top - 36 * mm
 
         c.setFillColor(colors.HexColor("#F5D06D"))
         c.roundRect(btn_x, btn_y, btn_w, btn_h, 8, fill=1, stroke=0)
 
-        c.setFont("Helvetica-Bold", 8.2)
+        c.setFont("Helvetica-Bold", 8.0)
         c.setFillColor(colors.HexColor("#0B1020"))
-        c.drawCentredString(btn_x + btn_w / 2, btn_y + 7.2, "ABRIR APROVAÇÃO")
-
+        c.drawCentredString(btn_x + btn_w / 2, btn_y + 3.3 * mm, "ABRIR APROVAÇÃO")
         c.linkURL(approve_url, (btn_x, btn_y, btn_x + btn_w, btn_y + btn_h), relative=0)
 
-        return y - box_h - 12
+        # observações em caixa própria
+        note_x = 18 * mm
+        note_w = width - 36 * mm
+        note_h = 26 * mm
+        note_top = height - 106 * mm
 
-    def notes_and_signature():
-        note_y = 110 * mm
-        sig_y = 42 * mm
-
-        note_h = 40
         c.setFillColor(colors.HexColor("#0B1220"))
         c.setStrokeColor(colors.HexColor("#2D3A52"))
-        c.roundRect(18 * mm, note_y - note_h, width - 36 * mm, note_h, 10, fill=1, stroke=1)
+        c.roundRect(note_x, note_top - note_h, note_w, note_h, 10, fill=1, stroke=1)
 
         c.setFont("Helvetica-Bold", 10)
         c.setFillColor(colors.HexColor("#F5D06D"))
-        c.drawString(30, note_y - 14, "Observações")
+        c.drawString(note_x + 12, note_top - 13, "Observações")
 
-        c.setFont("Helvetica", 8.8)
+        c.setFont("Helvetica", 8.4)
         c.setFillColor(colors.white)
         obs = safe_str(quote_data.get("notes", ""))
         if not obs.strip():
             obs = "Este orçamento foi gerado automaticamente e pode ser revisado antes da aprovação final."
-        draw_wrapped_text(obs, 30, note_y - 26, width - 60, font_size=8.8, leading=10.2, color=colors.white)
+        draw_wrapped_text(obs, note_x + 12, note_top - 24, note_w - 24, font_size=8.4, leading=9.8, color=colors.white)
+
+        # assinatura acima do footer, sem colisão
+        sig_x = 18 * mm
+        sig_y = 45 * mm
 
         c.setFont("Helvetica-Bold", 10)
         c.setFillColor(colors.white)
-        c.drawString(18 * mm, sig_y + 20, "Assinatura do responsável:")
+        c.drawString(sig_x, sig_y + 16, "Assinatura do responsável:")
         c.setStrokeColor(colors.HexColor("#F5D06D"))
-        c.line(18 * mm, sig_y + 15, 85 * mm, sig_y + 15)
+        c.line(sig_x, sig_y + 11, sig_x + 67 * mm, sig_y + 11)
 
-        c.setFont("Helvetica", 8.8)
+        c.setFont("Helvetica", 8.6)
         c.setFillColor(colors.HexColor("#D1D5DB"))
-        c.drawString(18 * mm, sig_y + 2, "Nome: _______________________________")
-        c.drawString(18 * mm, sig_y - 10, "Data: ____ / ____ / ______")
+        c.drawString(sig_x, sig_y - 2, "Nome: _______________________________")
+        c.drawString(sig_x, sig_y - 14, "Data: ____ / ____ / ______")
 
         c.setFont("Helvetica-Oblique", 8)
         c.setFillColor(colors.HexColor("#94A3B8"))
-        c.drawRightString(width - 18 * mm, sig_y - 10, "SaaS Orçamento Premium")
+        c.drawRightString(width - 18 * mm, sig_y - 14, "SaaS Orçamento Premium")
+
+        footer()
+
+    # =========================
+    # PÁGINA 1
+    # =========================
 
     draw_header()
     y = height - 122
@@ -391,7 +403,9 @@ def generate_pdf(quote_data):
         }
 
         if y < 190:
-            new_page()
+            footer()
+            c.showPage()
+            draw_header()
             y = height - 122
             y = table_header(y)
 
@@ -399,14 +413,19 @@ def generate_pdf(quote_data):
         alt = not alt
 
     if y < 195:
-        new_page()
+        footer()
+        c.showPage()
+        draw_header()
         y = height - 122
 
     y = summary_box(y)
-    approval_page()
-    notes_and_signature()
 
-    footer()
+    # =========================
+    # PÁGINA 2
+    # =========================
+
+    approval_and_notes_page()
+
     c.save()
     buffer.seek(0)
     return buffer
