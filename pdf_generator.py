@@ -1,15 +1,3 @@
-from io import BytesIO
-from datetime import datetime, timedelta
-import os
-
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.units import mm
-from reportlab.pdfgen import canvas
-from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.lib.utils import ImageReader
-
-
 def generate_pdf(quote_data):
     buffer = BytesIO()
     c = canvas.Canvas(buffer, pagesize=A4)
@@ -41,7 +29,7 @@ def generate_pdf(quote_data):
         lines.append(current)
         return lines
 
-    def draw_wrapped_text(text, x, y, max_width, font_name="Helvetica", font_size=10, leading=12, color=colors.white):
+    def draw_wrapped_text(text, x, y, max_width, font_name="Helvetica", font_size=10, leading=13, color=colors.white):
         c.setFont(font_name, font_size)
         c.setFillColor(color)
         for line in wrap_text(text, font_name, font_size, max_width):
@@ -144,7 +132,7 @@ def generate_pdf(quote_data):
 
     def draw_meta_cards(y):
         card_w = (width - (margin * 2) - 10) / 2
-        card_h = 56
+        card_h = 62
 
         x1 = margin
         c.setFillColor(colors.HexColor("#10192C"))
@@ -158,8 +146,8 @@ def generate_pdf(quote_data):
 
         c.setFont("Helvetica", 9)
         c.setFillColor(colors.white)
-        c.drawCentredString(cx1, y - 33, f"Nome: {safe_str(quote_data.get('client_name', ''))}")
-        c.drawCentredString(cx1, y - 46, f"Contato: {safe_str(quote_data.get('whatsapp', ''))}")
+        c.drawCentredString(cx1, y - 34, f"Nome: {safe_str(quote_data.get('client_name', ''))}")
+        c.drawCentredString(cx1, y - 48, f"Contato: {safe_str(quote_data.get('whatsapp', ''))}")
 
         x2 = x1 + card_w + 10
         c.setFillColor(colors.HexColor("#10192C"))
@@ -173,17 +161,17 @@ def generate_pdf(quote_data):
 
         c.setFont("Helvetica", 9)
         c.setFillColor(colors.white)
-        c.drawCentredString(cx2, y - 33, f"Data: {datetime.now().strftime('%d/%m/%Y')}")
-        c.drawCentredString(cx2, y - 46, "Status: Aguardando aprovação")
+        c.drawCentredString(cx2, y - 34, f"Data: {datetime.now().strftime('%d/%m/%Y')}")
+        c.drawCentredString(cx2, y - 48, "Status: Aguardando aprovação")
 
-        return y - card_h - 14
+        return y - card_h - 16
 
     def draw_validity_box(y):
         valid_until = safe_str(quote_data.get("valid_until", "")).strip()
         if not valid_until:
             valid_until = (datetime.now() + timedelta(days=7)).strftime("%d/%m/%Y")
 
-        box_h = 38
+        box_h = 42
         c.setFillColor(colors.HexColor("#0F172A"))
         c.setStrokeColor(colors.HexColor("#F5D06D"))
         c.roundRect(margin, y - box_h, width - 2 * margin, box_h, 10, fill=1, stroke=1)
@@ -191,13 +179,13 @@ def generate_pdf(quote_data):
         center_x = width / 2
         c.setFont("Helvetica-Bold", 10)
         c.setFillColor(colors.HexColor("#F5D06D"))
-        c.drawCentredString(center_x, y - 15, "Validade do orçamento")
+        c.drawCentredString(center_x, y - 16, "Validade do orçamento")
 
         c.setFont("Helvetica", 9)
         c.setFillColor(colors.white)
-        c.drawCentredString(center_x, y - 28, f"Válido até: {valid_until}")
+        c.drawCentredString(center_x, y - 30, f"Válido até: {valid_until}")
 
-        return y - box_h - 12
+        return y - box_h - 14
 
     def draw_table_header(y):
         c.setFillColor(colors.HexColor("#10192C"))
@@ -231,17 +219,24 @@ def generate_pdf(quote_data):
         c.setStrokeColor(colors.HexColor("#24344A"))
         c.roundRect(margin, y - row_h, width - 2 * margin, row_h, 6, fill=1, stroke=1)
 
-        text_y = y - 12.5
-        c.setFont("Helvetica", 9)
-        c.setFillColor(colors.white)
-        for line in service_lines[:2]:
-            c.drawCentredString(service_center_x, text_y, line)
-            text_y -= 9.5
+        # melhor alinhamento vertical do texto na lacuna
+        if len(service_lines) == 1:
+            text_y = y - (row_h / 2) + 3
+            c.setFont("Helvetica", 9)
+            c.setFillColor(colors.white)
+            c.drawCentredString(service_center_x, text_y, service_lines[0])
+        else:
+            text_y = y - (row_h / 2) + 7
+            c.setFont("Helvetica", 9)
+            c.setFillColor(colors.white)
+            for line in service_lines[:2]:
+                c.drawCentredString(service_center_x, text_y, line)
+                text_y -= 10
 
         c.setFillColor(colors.HexColor("#E5E7EB"))
-        c.drawCentredString(width - 230, y - 12.5, str(qty))
-        c.drawCentredString(width - 185, y - 12.5, brl(pu))
-        c.drawCentredString(width - 110, y - 12.5, brl(total_item))
+        c.drawCentredString(width - 230, y - (row_h / 2) + 3, str(qty))
+        c.drawCentredString(width - 185, y - (row_h / 2) + 3, brl(pu))
+        c.drawCentredString(width - 110, y - (row_h / 2) + 3, brl(total_item))
 
         return y - row_h - 5
 
@@ -251,7 +246,7 @@ def generate_pdf(quote_data):
         extra = float(quote_data.get("extra_fee", 0.0) or 0.0)
         total = float(quote_data.get("total", subtotal - discount + extra) or (subtotal - discount + extra))
 
-        box_h = 84
+        box_h = 92
         c.setFillColor(colors.HexColor("#10192C"))
         c.setStrokeColor(colors.HexColor("#F5D06D"))
         c.roundRect(margin, y - box_h, width - 2 * margin, box_h, 12, fill=1, stroke=1)
@@ -264,78 +259,75 @@ def generate_pdf(quote_data):
         c.drawString(left_x, y - 18, "Subtotal")
         c.drawRightString(right_x, y - 18, brl(subtotal))
 
-        c.drawString(left_x, y - 33, "Desconto")
-        c.drawRightString(right_x, y - 33, brl(discount))
+        c.drawString(left_x, y - 34, "Desconto")
+        c.drawRightString(right_x, y - 34, brl(discount))
 
-        c.drawString(left_x, y - 48, "Taxa extra")
-        c.drawRightString(right_x, y - 48, brl(extra))
+        c.drawString(left_x, y - 50, "Taxa extra")
+        c.drawRightString(right_x, y - 50, brl(extra))
 
         c.setStrokeColor(colors.HexColor("#24344A"))
-        c.line(margin + 10, y - 57, width - margin - 10, y - 57)
+        c.line(margin + 10, y - 60, width - margin - 10, y - 60)
 
         c.setFont("Helvetica-Bold", 13)
         c.setFillColor(colors.HexColor("#F5D06D"))
-        c.drawString(left_x, y - 74, "TOTAL FINAL")
-        c.drawRightString(right_x, y - 74, brl(total))
+        c.drawString(left_x, y - 78, "TOTAL FINAL")
+        c.drawRightString(right_x, y - 78, brl(total))
 
-        return y - box_h - 12
+        return y - box_h - 16
 
-    def draw_notes_and_signature_page():
-        c.showPage()
-        draw_background()
-
+    def draw_closing_section(current_y):
+        # usa o espaço vazio da mesma página, sem criar página extra
         notes = safe_str(quote_data.get("notes", "")).strip()
         if not notes:
             notes = "Este orçamento foi gerado automaticamente e poderá ser revisado antes da aprovação final."
 
-        c.setFont("Helvetica-Bold", 18)
-        c.setFillColor(colors.HexColor("#F5D06D"))
-        c.drawCentredString(width / 2, height - 34 * mm, "OBSERVAÇÕES E ASSINATURA")
+        note_box_w = width - 2 * margin
+        note_box_h = 78
 
-        box_w = width - 2 * margin
-        box_h = 80
-        box_x = margin
-        box_y = height - 110 * mm
+        note_box_y = current_y - note_box_h - 14
+        if note_box_y < 120:
+            note_box_y = 120
 
         c.setFillColor(colors.HexColor("#10192C"))
         c.setStrokeColor(colors.HexColor("#2D3A52"))
-        c.roundRect(box_x, box_y, box_w, box_h, 14, fill=1, stroke=1)
+        c.roundRect(margin, note_box_y, note_box_w, note_box_h, 14, fill=1, stroke=1)
 
         center_x = width / 2
         c.setFont("Helvetica-Bold", 12)
         c.setFillColor(colors.HexColor("#F5D06D"))
-        c.drawCentredString(center_x, box_y + box_h - 18, "Observações")
+        c.drawCentredString(center_x, note_box_y + note_box_h - 18, "Observações")
 
         c.setFont("Helvetica", 10)
         c.setFillColor(colors.white)
         draw_centered_wrapped_text(
             notes,
             center_x,
-            box_y + box_h - 35,
-            box_w - 30,
+            note_box_y + note_box_h - 35,
+            note_box_w - 30,
             font_size=10,
             leading=12,
             color=colors.white,
             max_lines=4,
         )
 
+        # assinatura no fim da página
+        sig_y = 58
+
         c.setFont("Helvetica-Bold", 12)
         c.setFillColor(colors.white)
-        c.drawCentredString(center_x, 115, "Assinatura do responsável")
+        c.drawCentredString(center_x, sig_y + 38, "Assinatura do responsável")
 
         c.setStrokeColor(colors.HexColor("#F5D06D"))
-        c.line(center_x - 90, 100, center_x + 90, 100)
+        c.line(center_x - 90, sig_y + 24, center_x + 90, sig_y + 24)
 
         c.setFont("Helvetica", 10)
         c.setFillColor(colors.white)
-        c.drawCentredString(center_x, 78, "Nome: _______________________________")
-        c.drawCentredString(center_x, 60, "Data: ____ / ____ / ______")
+        c.drawCentredString(center_x, sig_y + 4, "Nome: _______________________________")
+        c.drawCentredString(center_x, sig_y - 14, "Data: ____ / ____ / ______")
 
         c.setFont("Helvetica-Oblique", 8)
         c.setFillColor(colors.HexColor("#94A3B8"))
         c.drawCentredString(center_x, 40, "SaaS Orçamento Premium")
-
-        draw_footer()
 
     # =========================
     # PÁGINA 1
@@ -367,7 +359,7 @@ def generate_pdf(quote_data):
         preview_lines = wrap_text(str(row_item["servico"]), "Helvetica", 9, width - 2 * margin - 180)
         row_h = max(22, 12 + (len(preview_lines) - 1) * 10)
 
-        if y - row_h < 90 * mm:
+        if y - row_h < 110:
             draw_footer()
             c.showPage()
             draw_header()
@@ -377,19 +369,9 @@ def generate_pdf(quote_data):
         y = draw_service_row(y, row_item, alt=alt)
         alt = not alt
 
-    if y < 120 * mm:
-        draw_footer()
-        c.showPage()
-        draw_header()
-        y = height - 122
-
     y = draw_summary_box(y)
+    draw_closing_section(y)
     draw_footer()
-
-    # =========================
-    # PÁGINA 2
-    # =========================
-    draw_notes_and_signature_page()
 
     c.save()
     buffer.seek(0)
