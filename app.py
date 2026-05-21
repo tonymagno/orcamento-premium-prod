@@ -794,6 +794,7 @@ def adicionar_servico() -> bool:
     return True
 
 
+
 def render_admin_panel() -> None:
     summary = get_admin_summary()
     users_raw = list_users(500)
@@ -805,20 +806,22 @@ def render_admin_panel() -> None:
     st.subheader("Painel administrativo")
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Usuários", summary["total_users"])
-    c2.metric("Premium ativos", summary["premium_users"])
-    c3.metric("Pagamentos aprovados", summary["approved_payments"])
-    c4.metric("Orçamentos gerados", summary["total_quotes"])
+    c1.metric("Usuários", int(summary.get("total_users", 0) or 0))
+    c2.metric("Premium ativos", int(summary.get("premium_users", 0) or 0))
+    c3.metric("Pagamentos aprovados", int(summary.get("approved_payments", 0) or 0))
+    c4.metric("Orçamentos gerados", int(summary.get("total_quotes", 0) or 0))
 
     st.markdown("### Planos")
-
     plan_counts = summary.get("plan_counts", {}) or {}
     if plan_counts:
-        plan_items = sorted(plan_counts.items(), key=lambda item: (-int(item[1]), str(item[0]).lower()))
+        plan_items = sorted(
+            plan_counts.items(),
+            key=lambda item: (-int(item[1]), str(item[0]).lower()),
+        )
         cols = st.columns(min(len(plan_items), 4))
         for idx, (plan_name, count) in enumerate(plan_items):
             with cols[idx % len(cols)]:
-                st.metric(plan_name.title(), int(count))
+                st.metric(str(plan_name).title(), int(count))
     else:
         st.info("Nenhum plano encontrado.")
 
@@ -834,7 +837,15 @@ def render_admin_panel() -> None:
 
     available_plans = ["Todos"]
     if not users_df.empty and "plan_name" in users_df.columns:
-        available_plans.extend(sorted({str(x).lower() for x in users_df["plan_name"].fillna("") if str(x).strip()}))
+        available_plans.extend(
+            sorted(
+                {
+                    str(x).strip().lower()
+                    for x in users_df["plan_name"].fillna("")
+                    if str(x).strip()
+                }
+            )
+        )
     plan_filter = filter_cols[2].selectbox("Plano", available_plans)
 
     sort_filter = filter_cols[3].selectbox(
@@ -848,17 +859,22 @@ def render_admin_panel() -> None:
 
     df = users_df.copy()
 
-    for col in ["username", "role", "plan_name", "plan_expires", "last_payment_id", "quotes_month_key"]:
+    for col in [
+        "username",
+        "role",
+        "plan_name",
+        "plan_expires",
+        "last_payment_id",
+        "quotes_month_key",
+        "created_at",
+        "updated_at",
+    ]:
         if col not in df.columns:
             df[col] = ""
 
     for col in ["premium", "monthly_limit", "quotes_used_month"]:
         if col not in df.columns:
             df[col] = 0
-
-    for col in ["created_at", "updated_at"]:
-        if col not in df.columns:
-            df[col] = ""
 
     df["username"] = df["username"].fillna("").astype(str)
     df["role"] = df["role"].fillna("user").astype(str).str.lower()
@@ -903,20 +919,45 @@ def render_admin_panel() -> None:
         df = df.sort_values(by=["username"], ascending=[True])
 
     st.markdown("### Usuários")
-    show_cols = [
-        "username",
-        "role",
-        "premium",
-        "plan_name",
-        "plan_expires",
-        "monthly_limit",
-        "quotes_used_month",
-        "quotes_month_key",
-        "last_payment_id",
-        "created_at",
-        "updated_at",
-    ]
-    display_df = df[show_cols].copy()
+    display_df = df[
+        [
+            "username",
+            "role",
+            "premium",
+            "plan_name",
+            "plan_expires",
+            "monthly_limit",
+            "quotes_used_month",
+            "quotes_month_key",
+            "last_payment_id",
+            "created_at",
+            "updated_at",
+        ]
+    ].copy()
+
+    display_df = display_df.rename(
+        columns={
+            "username": "Usuário",
+            "role": "Perfil",
+            "premium": "Ativo",
+            "plan_name": "Plano",
+            "plan_expires": "Vence em",
+            "monthly_limit": "Limite mensal",
+            "quotes_used_month": "Usados no mês",
+            "quotes_month_key": "Mês",
+            "last_payment_id": "Último pagamento",
+            "created_at": "Criado em",
+            "updated_at": "Atualizado em",
+        }
+    )
+
+    for col in ["Vence em", "Criado em", "Atualizado em"]:
+        if col in display_df.columns:
+            display_df[col] = display_df[col].astype(str).str.slice(0, 10)
+
+    if "Ativo" in display_df.columns:
+        display_df["Ativo"] = display_df["Ativo"].replace({1: "Sim", 0: "Não", True: "Sim", False: "Não"})
+
     st.dataframe(display_df, use_container_width=True, hide_index=True)
 
     st.divider()
