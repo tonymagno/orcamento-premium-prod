@@ -49,7 +49,17 @@ def generate_pdf(quote_data):
             y -= leading
         return y
 
-    def draw_centered_wrapped_text(text, center_x, top_y, max_width, font_name="Helvetica", font_size=10, leading=12, color=colors.white, max_lines=None):
+    def draw_centered_wrapped_text(
+        text,
+        center_x,
+        top_y,
+        max_width,
+        font_name="Helvetica",
+        font_size=10,
+        leading=12,
+        color=colors.white,
+        max_lines=None,
+    ):
         c.setFont(font_name, font_size)
         c.setFillColor(color)
         lines = wrap_text(text, font_name, font_size, max_width)
@@ -221,7 +231,6 @@ def generate_pdf(quote_data):
         c.setStrokeColor(colors.HexColor("#24344A"))
         c.roundRect(margin, y - row_h, width - 2 * margin, row_h, 6, fill=1, stroke=1)
 
-        # Serviço centralizado dentro da lacuna
         text_y = y - 12.5
         c.setFont("Helvetica", 9)
         c.setFillColor(colors.white)
@@ -229,7 +238,6 @@ def generate_pdf(quote_data):
             c.drawCentredString(service_center_x, text_y, line)
             text_y -= 9.5
 
-        # Colunas centralizadas
         c.setFillColor(colors.HexColor("#E5E7EB"))
         c.drawCentredString(width - 230, y - 12.5, str(qty))
         c.drawCentredString(width - 185, y - 12.5, brl(pu))
@@ -280,12 +288,10 @@ def generate_pdf(quote_data):
         if not notes:
             notes = "Este orçamento foi gerado automaticamente e poderá ser revisado antes da aprovação final."
 
-        # Título da página 2
         c.setFont("Helvetica-Bold", 18)
         c.setFillColor(colors.HexColor("#F5D06D"))
         c.drawCentredString(width / 2, height - 34 * mm, "OBSERVAÇÕES E ASSINATURA")
 
-        # Caixa de observações
         box_w = width - 2 * margin
         box_h = 80
         box_x = margin
@@ -313,7 +319,6 @@ def generate_pdf(quote_data):
             max_lines=4,
         )
 
-        # Assinatura
         c.setFont("Helvetica-Bold", 12)
         c.setFillColor(colors.white)
         c.drawCentredString(center_x, 115, "Assinatura do responsável")
@@ -359,9 +364,9 @@ def generate_pdf(quote_data):
             "total_item": total_item,
         }
 
-        # quebra de página se faltar espaço para a linha
         preview_lines = wrap_text(str(row_item["servico"]), "Helvetica", 9, width - 2 * margin - 180)
         row_h = max(22, 12 + (len(preview_lines) - 1) * 10)
+
         if y - row_h < 90 * mm:
             draw_footer()
             c.showPage()
