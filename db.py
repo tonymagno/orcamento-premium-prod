@@ -1,3 +1,5 @@
+
+import json
 import os
 from datetime import datetime, timedelta
 from typing import Optional
@@ -39,6 +41,13 @@ def _future_iso(days: int) -> str:
     return (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds")
 
 
+def _safe_json_dumps(value) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except Exception:
+        return "[]"
+
+
 def _ensure_admin_user(cur) -> None:
     if not ADMIN_USERNAME or not ADMIN_PASSWORD:
         return
@@ -73,6 +82,14 @@ def _ensure_admin_user(cur) -> None:
             _now_iso(),
         ),
     )
+
+
+def _ensure_column(cur, table_name: str, column_name: str, definition_sql: str) -> None:
+    cur.execute(f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {column_name} {definition_sql}")
+
+
+def _ensure_index(cur, index_sql: str) -> None:
+    cur.execute(index_sql)
 
 
 # =====================================================
@@ -141,22 +158,35 @@ def init_db() -> None:
         """
     )
 
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user'")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS premium INTEGER NOT NULL DEFAULT 1")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_name TEXT NOT NULL DEFAULT 'teste'")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_expires TEXT")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS monthly_limit INTEGER NOT NULL DEFAULT 3")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS quotes_used_month INTEGER NOT NULL DEFAULT 0")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS quotes_month_key TEXT NOT NULL DEFAULT ''")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_payment_id TEXT NOT NULL DEFAULT ''")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TEXT NOT NULL DEFAULT ''")
-    cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''")
+    # Estrutura do usuário
+    _ensure_column(cur, "users", "role", "TEXT NOT NULL DEFAULT 'user'")
+    _ensure_column(cur, "users", "premium", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(cur, "users", "plan_name", "TEXT NOT NULL DEFAULT 'teste'")
+    _ensure_column(cur, "users", "plan_expires", "TEXT")
+    _ensure_column(cur, "users", "monthly_limit", "INTEGER NOT NULL DEFAULT 3")
+    _ensure_column(cur, "users", "quotes_used_month", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(cur, "users", "quotes_month_key", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(cur, "users", "last_payment_id", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(cur, "users", "created_at", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(cur, "users", "updated_at", "TEXT NOT NULL DEFAULT ''")
 
-    cur.execute(
+    # Estrutura de quotes mais completa, sem quebrar o uso atual
+    _ensure_column(cur, "quotes", "business_name", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(cur, "quotes", "services_json", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(cur, "quotes", "subtotal", "NUMERIC(12, 2) NOT NULL DEFAULT 0")
+    _ensure_column(cur, "quotes", "discount", "NUMERIC(12, 2) NOT NULL DEFAULT 0")
+    _ensure_column(cur, "quotes", "extra_fee", "NUMERIC(12, 2) NOT NULL DEFAULT 0")
+    _ensure_column(cur, "quotes", "notes", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(cur, "quotes", "valid_until", "TEXT NOT NULL DEFAULT ''")
+    _ensure_column(cur, "quotes", "approved", "INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(cur, "quotes", "approved_at", "TEXT NOT NULL DEFAULT ''")
+
+    _ensure_index(
+        cur,
         """
         CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_payment_id
         ON payments(payment_id)
-        """
+        """,
     )
 
     _ensure_admin_user(cur)
@@ -564,20 +594,50 @@ def increment_quote_usage(username: str) -> bool:
 # ORÇAMENTOS
 # =====================================================
 
-def save_quote(username: str, client_name: str, total: float) -> int:
+def save_quote(
+    username: str,
+    client_name: str,
+    total: float,
+    business_name: str = "",
+    services_json: str = "",
+    subtotal: float = 0.0,
+    discount: float = 0.0,
+    extra_fee: float = 0.0,
+    notes: str = "",
+    valid_until: str = "",
+) -> int:
     init_db()
     conn = get_connection()
     cur = conn.cursor()
 
     created_at = _now_iso()
 
+    if not services_json:
+        services_json = "[]"
+
     cur.execute(
         """
-        INSERT INTO quotes (username, client_name, total, created_at)
-        VALUES (%s, %s, %s, %s)
+        INSERT INTO quotes (
+            username, client_name, total, created_at,
+            business_name, services_json, subtotal, discount,
+            extra_fee, notes, valid_until, approved, approved_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, '')
         RETURNING id
         """,
-        ((username or "").strip(), (client_name or "").strip(), float(total), created_at),
+        (
+            (username or "").strip(),
+            (client_name or "").strip(),
+            float(total),
+            created_at,
+            (business_name or "").strip(),
+            services_json,
+            float(subtotal or 0.0),
+            float(discount or 0.0),
+            float(extra_fee or 0.0),
+            (notes or "").strip(),
+            (valid_until or "").strip(),
+        ),
     )
 
     quote_id = cur.fetchone()[0]
@@ -589,6 +649,28 @@ def save_quote(username: str, client_name: str, total: float) -> int:
     return int(quote_id)
 
 
+def mark_quote_approved(quote_id: int, approved: bool = True) -> bool:
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor()
+
+    cur.execute(
+        """
+        UPDATE quotes
+        SET approved = %s,
+            approved_at = %s
+        WHERE id = %s
+        """,
+        (1 if approved else 0, _now_iso() if approved else "", int(quote_id)),
+    )
+
+    conn.commit()
+    affected = cur.rowcount
+    cur.close()
+    conn.close()
+    return affected > 0
+
+
 def get_quotes(username: str, limit: int = 10) -> list[dict]:
     init_db()
     conn = get_connection()
@@ -596,7 +678,10 @@ def get_quotes(username: str, limit: int = 10) -> list[dict]:
 
     cur.execute(
         """
-        SELECT id, username, client_name, total, created_at
+        SELECT
+            id, username, client_name, total, created_at,
+            business_name, subtotal, discount, extra_fee,
+            notes, valid_until, approved, approved_at
         FROM quotes
         WHERE username = %s
         ORDER BY id DESC
@@ -618,7 +703,10 @@ def list_quotes(limit: int = 100) -> list[dict]:
 
     cur.execute(
         """
-        SELECT id, username, client_name, total, created_at
+        SELECT
+            id, username, client_name, total, created_at,
+            business_name, subtotal, discount, extra_fee,
+            notes, valid_until, approved, approved_at
         FROM quotes
         ORDER BY id DESC
         LIMIT %s
@@ -630,6 +718,29 @@ def list_quotes(limit: int = 100) -> list[dict]:
     cur.close()
     conn.close()
     return [dict(row) for row in rows]
+
+
+def get_quote_by_id(quote_id: int):
+    init_db()
+    conn = get_connection()
+    cur = conn.cursor(cursor_factory=RealDictCursor)
+
+    cur.execute(
+        """
+        SELECT
+            id, username, client_name, total, created_at,
+            business_name, subtotal, discount, extra_fee,
+            notes, valid_until, approved, approved_at
+        FROM quotes
+        WHERE id = %s
+        """,
+        (int(quote_id),),
+    )
+
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    return dict(row) if row else None
 
 
 # =====================================================
@@ -851,3 +962,41 @@ def get_admin_summary() -> dict:
         "recent_payments": payments[:20],
         "recent_users": users[:20],
     }
+
+
+# =====================================================
+# ALIASES DE COMPATIBILIDADE
+# =====================================================
+
+def ativar_plano(username: str, dias: int = 30, monthly_limit: int = 30, plan_name: str = "mensal", payment_id: Optional[str] = None) -> bool:
+    return activate_plan(
+        username=username,
+        plan_name=plan_name,
+        days=dias,
+        monthly_limit=monthly_limit,
+        payment_id=payment_id,
+    )
+
+
+def expirar_plano(username: str) -> bool:
+    return expire_plan(username)
+
+
+def verificar_acesso(username: str) -> bool:
+    return verify_plan_access(username)
+
+
+def pode_criar_orcamento(username: str) -> bool:
+    return can_create_quote(username)
+
+
+def usuario_eh_admin(username: str) -> bool:
+    return is_admin(username)
+
+
+def resetar_uso_mensal(username: str) -> bool:
+    return reset_monthly_usage(username)
+
+
+def incrementar_uso_orcamento(username: str) -> bool:
+    return increment_quote_usage(username)
