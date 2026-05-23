@@ -7,6 +7,28 @@ import mercadopago
 import streamlit as st
 
 
+PLAN_PRESETS = {
+    "teste": {
+        "label": "Teste",
+        "amount": 1.00,
+        "days": 7,
+        "monthly_limit": 3,
+    },
+    "mensal": {
+        "label": "Mensal",
+        "amount": 29.90,
+        "days": 30,
+        "monthly_limit": 30,
+    },
+    "premium": {
+        "label": "Premium",
+        "amount": 99.90,
+        "days": 3650,
+        "monthly_limit": 999999,
+    },
+}
+
+
 def _read_secret(key: str) -> str:
     try:
         return str(st.secrets.get(key, "")).strip()
@@ -30,40 +52,12 @@ def _token() -> str:
     return _read_env_or_secret("MP_ACCESS_TOKEN")
 
 
-def _amount_for_plan(plan_name: str, amount: Optional[float]) -> float:
+def _plan_settings(plan_name: str, amount: Optional[float] = None) -> dict:
+    plan_name = (plan_name or "mensal").strip().lower()
+    cfg = PLAN_PRESETS.get(plan_name, PLAN_PRESETS["mensal"]).copy()
     if amount is not None:
-        return float(amount)
-
-    plan_name = (plan_name or "mensal").strip().lower()
-
-    if plan_name == "premium":
-        return float(os.getenv("MP_PREMIUM_PRICE", "99.90"))
-    if plan_name == "teste":
-        return float(os.getenv("MP_TEST_PRICE", "1.00"))
-
-    return float(os.getenv("MP_PLAN_PRICE", "29.90"))
-
-
-def _plan_days(plan_name: str) -> int:
-    plan_name = (plan_name or "mensal").strip().lower()
-
-    if plan_name == "premium":
-        return int(os.getenv("MP_PREMIUM_DAYS", "3650"))
-    if plan_name == "teste":
-        return int(os.getenv("MP_TEST_DAYS", "7"))
-
-    return int(os.getenv("MP_PLAN_DAYS", "30"))
-
-
-def _monthly_limit(plan_name: str) -> int:
-    plan_name = (plan_name or "mensal").strip().lower()
-
-    if plan_name == "premium":
-        return int(os.getenv("MP_PREMIUM_MONTHLY_LIMIT", "999999"))
-    if plan_name == "teste":
-        return int(os.getenv("MP_TEST_MONTHLY_LIMIT", "3"))
-
-    return int(os.getenv("MP_MONTHLY_LIMIT", "30"))
+        cfg["amount"] = float(amount)
+    return cfg
 
 
 def criar_pagamento(
@@ -73,7 +67,6 @@ def criar_pagamento(
 ) -> Optional[str]:
     """
     Cria uma preferência de pagamento no Mercado Pago e retorna a URL do checkout.
-    Fluxo sem QR Code, apenas link de checkout.
     """
     usuario = (usuario or "").strip()
     if not usuario:
@@ -87,29 +80,26 @@ def criar_pagamento(
 
     sdk = mercadopago.SDK(token)
 
-    plan_name = (plan_name or "mensal").strip().lower()
-    final_amount = _amount_for_plan(plan_name, amount)
-    plan_days = _plan_days(plan_name)
-    monthly_limit = _monthly_limit(plan_name)
+    cfg = _plan_settings(plan_name, amount)
     webhook_url = _webhook_url()
     app_url = _app_url()
 
     preference_data = {
         "items": [
             {
-                "title": f"Acesso {plan_name.title()} - {usuario}",
+                "title": f"Acesso {cfg['label']} - {usuario}",
                 "quantity": 1,
                 "currency_id": "BRL",
-                "unit_price": final_amount,
+                "unit_price": float(cfg["amount"]),
             }
         ],
         "external_reference": usuario,
         "metadata": {
             "username": usuario,
             "plan_name": plan_name,
-            "plan_days": plan_days,
-            "monthly_limit": monthly_limit,
-            "amount": final_amount,
+            "plan_days": int(cfg["days"]),
+            "monthly_limit": int(cfg["monthly_limit"]),
+            "amount": float(cfg["amount"]),
         },
         "binary_mode": True,
         "notification_url": webhook_url,
@@ -130,7 +120,7 @@ def criar_pagamento(
         if status_code not in (200, 201):
             raise RuntimeError(f"Mercado Pago retornou status {status_code}: {body}")
 
-        checkout_url = body.get("init_point")
+        checkout_url = body.get("init_point") or body.get("sandbox_init_point")
         if not checkout_url:
             raise RuntimeError("Mercado Pago não retornou init_point.")
 
@@ -141,12 +131,23 @@ def criar_pagamento(
         return None
 
 
-def mostrar_botao_pagamento(usuario: str) -> None:
+def mostrar_botao_pagamento(
+    usuario: str,
+    plan_name: str = "mensal",
+    amount: Optional[float] = None,
+) -> None:
     """
-    Mostra o botão para abrir o checkout do Mercado Pago.
+    Mostra o botão do checkout do Mercado Pago.
     """
-    if st.button("💳 Comprar acesso premium", use_container_width=True):
-        link_pagamento = criar_pagamento(usuario, plan_name="mensal")
+    cfg = _plan_settings(plan_name, amount)
+
+    if st.button(f"💳 Comprar acesso {cfg['label'].lower()}", use_container_width=True):
+        link_pagamento = criar_pagamento(usuario, plan_name=plan_name, amount=cfg["amount"])
         if link_pagamento:
+            st.session_state.payment_url = link_pagamento
             st.success("Checkout gerado com sucesso.")
-            st.link_button("Abrir pagamento Mercado Pago", link_pagamento, use_container_width=True)
+            st.link_button(
+                "Abrir pagamento Mercado Pago",
+                link_pagamento,
+                use_container_width=True,
+            )

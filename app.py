@@ -32,7 +32,6 @@ from db import (
     list_users,
     login_user,
     log_admin_activity,
-    record_payment,
     save_quote,
 )
 from pagamento_mp import mostrar_botao_pagamento
@@ -180,33 +179,6 @@ def gerar_link_whatsapp(quote: dict) -> str:
     mensagem = gerar_mensagem_whatsapp(quote)
     return f"https://wa.me/{numero}?text={url_quote(mensagem)}"
 
-
-
-
-
-def registrar_pagamento_manual(username: str, plan_name: str) -> None:
-    username = (username or "").strip()
-    plan_name = (plan_name or "mensal").strip().lower()
-
-    if not username:
-        return
-
-    if plan_name == "premium":
-        amount = float(os.getenv("MP_PREMIUM_PRICE", "99.90"))
-    elif plan_name == "teste":
-        amount = float(os.getenv("MP_TEST_PRICE", "1.00"))
-    else:
-        amount = float(os.getenv("MP_PLAN_PRICE", "29.90"))
-
-    payment_id = f"manual-{plan_name}-{username}-{datetime.now().strftime('%Y%m%d%H%M%S')}"
-
-    record_payment(
-        username=username,
-        plan_name=plan_name,
-        payment_id=payment_id,
-        status="approved",
-        amount=amount,
-    )
 
 
 def generate_pdf(quote_data):
@@ -764,7 +736,6 @@ def render_paywall() -> None:
         if st.button("🚀 Ativar plano", use_container_width=True):
             if codigo.strip().upper() == "VIP123":
                 if ativar_plano(user, dias=30, monthly_limit=30, plan_name="mensal"):
-                    registrar_pagamento_manual(user, "mensal")
                     st.success("Plano ativado com sucesso.")
                     st.rerun()
                 else:
@@ -1002,7 +973,6 @@ def render_admin_panel() -> None:
         with action_cols[0]:
             if st.button("Ativar mensal 30 dias", use_container_width=True):
                 if ativar_plano(selected_user, dias=30, monthly_limit=30, plan_name="mensal"):
-                    registrar_pagamento_manual(selected_user, "mensal")
                     log_admin_activity(
                         st.session_state.user,
                         "ativar_plano_mensal",
@@ -1017,7 +987,6 @@ def render_admin_panel() -> None:
         with action_cols[1]:
             if st.button("Ativar premium", use_container_width=True):
                 if ativar_plano(selected_user, dias=3650, monthly_limit=999999, plan_name="premium"):
-                    registrar_pagamento_manual(selected_user, "premium")
                     log_admin_activity(
                         st.session_state.user,
                         "ativar_plano_premium",
