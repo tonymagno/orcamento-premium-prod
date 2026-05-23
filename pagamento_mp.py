@@ -65,9 +65,6 @@ def criar_pagamento(
     plan_name: str = "mensal",
     amount: Optional[float] = None,
 ) -> Optional[str]:
-    """
-    Cria uma preferência de pagamento no Mercado Pago e retorna a URL do checkout.
-    """
     usuario = (usuario or "").strip()
     if not usuario:
         st.error("Usuário inválido para criar pagamento.")
@@ -79,10 +76,7 @@ def criar_pagamento(
         return None
 
     sdk = mercadopago.SDK(token)
-
     cfg = _plan_settings(plan_name, amount)
-    webhook_url = _webhook_url()
-    app_url = _app_url()
 
     preference_data = {
         "items": [
@@ -102,11 +96,11 @@ def criar_pagamento(
             "amount": float(cfg["amount"]),
         },
         "binary_mode": True,
-        "notification_url": webhook_url,
+        "notification_url": _webhook_url(),
         "back_urls": {
-            "success": app_url,
-            "failure": app_url,
-            "pending": app_url,
+            "success": _app_url(),
+            "failure": _app_url(),
+            "pending": _app_url(),
         },
         "auto_return": "approved",
         "expires": False,
@@ -136,9 +130,6 @@ def mostrar_botao_pagamento(
     plan_name: str = "mensal",
     amount: Optional[float] = None,
 ) -> None:
-    """
-    Mostra o botão do checkout do Mercado Pago.
-    """
     cfg = _plan_settings(plan_name, amount)
 
     if st.button(f"💳 Comprar acesso {cfg['label'].lower()}", use_container_width=True):
