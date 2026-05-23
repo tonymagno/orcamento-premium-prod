@@ -47,14 +47,14 @@ def _amount_for_plan(plan_name: str, amount: Optional[float]) -> float:
     if plan_name == "teste":
         return float(os.getenv("MP_TEST_PRICE", "1.00"))
 
-    return float(os.getenv("MP_PLAN_PRICE", "29.90"))
+    return float(os.getenv("MP_PLAN_PRICE", "1.00"))
 
 
 def _plan_days(plan_name: str) -> int:
     plan_name = (plan_name or "mensal").strip().lower()
 
     if plan_name == "premium":
-        return int(os.getenv("MP_PREMIUM_DAYS", "3650"))
+        return int(os.getenv("MP_PREMIUM_DAYS", "365"))
     if plan_name == "teste":
         return int(os.getenv("MP_TEST_DAYS", "7"))
 
