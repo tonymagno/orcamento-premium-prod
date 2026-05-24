@@ -1,5 +1,10 @@
 import os
 import re
+import base64
+import hashlib
+import hmac
+import json
+import secrets
 from datetime import datetime, timedelta
 from io import BytesIO
 from urllib.parse import quote as url_quote
@@ -34,7 +39,10 @@ from db import (
     log_admin_activity,
     save_quote,
 )
-from pagamento_mp import mostrar_botao_pagamento
+from pagamento_mp import (
+    mostrar_botao_pagamento,
+    PLAN_PRESETS,
+)
 
 # =====================================================
 # CONFIG
@@ -49,6 +57,10 @@ st.set_page_config(
 APP_URL = os.getenv("APP_URL", "https://orcamento-premium-prod.onrender.com").strip()
 LOGO_PATH = os.getenv("LOGO_PATH", "").strip()
 QUOTE_VALIDITY_DAYS = int(os.getenv("QUOTE_VALIDITY_DAYS", "7"))
+VIP_CODE_SECRET = (
+    os.getenv("VIP_CODE_SECRET", APP_URL).strip()
+    or "orcamento-premium-vip"
+)
 
 init_db()
 
@@ -118,6 +130,152 @@ if query_user and not st.session_state.logged:
 # =====================================================
 # HELPERS
 # =====================================================
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("utf-8").rstrip("=")
+
+
+def _b64url_decode(value: str) -> bytes:
+    padding = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode(value + padding)
+
+
+def gerar_codigo_vip(
+    plan_name: str,
+    dias: int,
+    monthly_limit: int,
+    validade_minutos: int = 60,
+) -> str:
+    payload = {
+        "plan_name": str(plan_name).strip().lower(),
+        "days": int(dias),
+        "monthly_limit": int(monthly_limit),
+        "nonce": secrets.token_urlsafe(8),
+        "exp": (
+            datetime.now() + timedelta(minutes=int(validade_minutos))
+        ).isoformat(timespec="seconds"),
+    }
+
+    raw = json.dumps(
+        payload,
+        separators=(",", ":"),
+        sort_keys=True,
+    ).encode("utf-8")
+
+    signature = hmac.new(
+        VIP_CODE_SECRET.encode("utf-8"),
+        raw,
+        hashlib.sha256,
+    ).digest()
+
+    return (
+        f"VIP."
+        f"{_b64url_encode(raw)}."
+        f"{_b64url_encode(signature)}"
+    )
+
+
+def validar_codigo_vip(codigo: str) -> dict | None:
+    codigo = (codigo or "").strip()
+
+    if not codigo.startswith("VIP."):
+        return None
+
+    try:
+        _, payload_part, signature_part = codigo.split(".", 2)
+
+        raw = _b64url_decode(payload_part)
+        signature = _b64url_decode(signature_part)
+
+        expected = hmac.new(
+            VIP_CODE_SECRET.encode("utf-8"),
+            raw,
+            hashlib.sha256,
+        ).digest()
+
+        if not hmac.compare_digest(expected, signature):
+            return None
+
+        payload = json.loads(raw.decode("utf-8"))
+
+        exp = datetime.fromisoformat(
+            str(payload.get("exp"))
+        )
+
+        if datetime.now() > exp:
+            return None
+
+        return payload
+
+    except Exception:
+        return None
+
+
+def render_purchase_box(
+    user: str,
+    default_plan: str = "mensal",
+) -> None:
+
+    st.markdown("### Comprar acesso")
+
+    plan_keys = list(PLAN_PRESETS.keys())
+
+    default_index = (
+        plan_keys.index(default_plan)
+        if default_plan in plan_keys
+        else 1
+    )
+
+    selected_plan = st.selectbox(
+        "Escolha o plano",
+        plan_keys,
+        index=default_index,
+        format_func=lambda p:
+            f"{PLAN_PRESETS[p]['label']} — "
+            f"{format_brl(PLAN_PRESETS[p]['amount'])}",
+        key=f"purchase_plan_{user}",
+    )
+
+    cfg = PLAN_PRESETS[selected_plan]
+
+    st.markdown(
+        f"""
+        <div style="
+            padding:1rem;
+            border-radius:16px;
+            background:rgba(17,24,39,.88);
+            border:1px solid rgba(255,255,255,.08);
+            color:white;
+            margin-top:.5rem;
+        ">
+            <h4 style="margin:0;">
+                {cfg['label']}
+            </h4>
+
+            <p style="margin:.5rem 0;color:#cbd5e1;">
+                Valor:
+                <b>{format_brl(cfg['amount'])}</b>
+            </p>
+
+            <p style="margin:.5rem 0;color:#cbd5e1;">
+                Duração:
+                <b>{cfg['days']} dias</b>
+            </p>
+
+            <p style="margin:.5rem 0;color:#cbd5e1;">
+                Limite mensal:
+                <b>{cfg['monthly_limit']} orçamentos</b>
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    mostrar_botao_pagamento(
+        user,
+        plan_name=selected_plan,
+        amount=cfg["amount"],
+    )
+
 
 def format_brl(value: float) -> str:
     try:
@@ -729,19 +887,26 @@ def render_paywall() -> None:
 
         codigo = st.text_input(
             "Código de ativação",
-            placeholder="Ex: VIP123",
+            placeholder="Ex: VIP.xxxxxxxxx",
             key="activation_code",
         )
 
         if st.button("🚀 Ativar plano", use_container_width=True):
-            if codigo.strip().upper() == "VIP123":
-                if ativar_plano(user, dias=30, monthly_limit=30, plan_name="mensal"):
+            payload = validar_codigo_vip(codigo)
+
+            if payload:
+                if ativar_plano(
+                    user,
+                    dias=int(payload["days"]),
+                    monthly_limit=int(payload["monthly_limit"]),
+                    plan_name=str(payload["plan_name"]),
+                ):
                     st.success("Plano ativado com sucesso.")
                     st.rerun()
                 else:
-                    st.error("Não foi possível ativar o plano para este usuário.")
+                    st.error("Não foi possível ativar o plano.")
             else:
-                st.error("Código inválido.")
+                st.error("Código inválido ou expirado.")
 
     with c2:
         st.markdown(
@@ -754,7 +919,10 @@ def render_paywall() -> None:
             unsafe_allow_html=True,
         )
 
-        mostrar_botao_pagamento(user)
+        render_purchase_box(
+            user,
+            default_plan="mensal",
+        )
 
     if plan_name == "teste" and not usuario_eh_admin(user):
         st.markdown(
@@ -767,7 +935,6 @@ def render_paywall() -> None:
         )
 
     st.stop()
-
 
 # =====================================================
 # APP PREMIUM
@@ -963,6 +1130,97 @@ def render_admin_panel() -> None:
     st.divider()
     st.markdown("### Ações manuais")
 
+    st.divider()
+
+    st.markdown("### Gerar código VIP")
+
+    vip_cols = st.columns([1.2, 1, 1, 1])
+
+    with vip_cols[0]:
+
+        vip_plan = st.selectbox(
+            "Plano",
+            list(PLAN_PRESETS.keys()),
+            key="vip_admin_plan",
+        )
+
+    vip_cfg = PLAN_PRESETS[vip_plan]
+
+    with vip_cols[1]:
+
+        vip_days = st.number_input(
+            "Dias",
+            min_value=1,
+            value=int(vip_cfg["days"]),
+            step=1,
+            key="vip_admin_days",
+        )
+
+    with vip_cols[2]:
+
+        vip_limit = st.number_input(
+            "Limite mensal",
+            min_value=1,
+            value=int(vip_cfg["monthly_limit"]),
+            step=1,
+            key="vip_admin_limit",
+        )
+
+    with vip_cols[3]:
+
+        vip_validity = st.number_input(
+            "Validade (min)",
+            min_value=5,
+            value=60,
+            step=5,
+            key="vip_admin_validity",
+        )
+
+    if st.button(
+        "Gerar código VIP",
+        use_container_width=True,
+    ):
+
+        st.session_state[
+            "generated_vip_code"
+        ] = gerar_codigo_vip(
+            vip_plan,
+            int(vip_days),
+            int(vip_limit),
+            int(vip_validity),
+        )
+
+        st.session_state[
+            "generated_vip_meta"
+        ] = {
+            "plan_name": vip_plan,
+            "days": int(vip_days),
+            "monthly_limit": int(vip_limit),
+        }
+
+    if st.session_state.get(
+        "generated_vip_code"
+    ):
+
+        st.code(
+            st.session_state[
+                "generated_vip_code"
+            ],
+            language="text",
+        )
+
+        meta = st.session_state.get(
+            "generated_vip_meta",
+            {},
+        )
+
+        st.caption(
+            f"Plano: "
+            f"{str(meta.get('plan_name', '')).title()} • "
+            f"Dias: {meta.get('days')} • "
+            f"Limite: {meta.get('monthly_limit')}"
+        )
+
     user_options = df["username"].tolist()
     if user_options:
         selected_user = st.selectbox("Selecionar usuário", user_options)
@@ -1059,7 +1317,10 @@ def render_upgrade_banner(user: str, user_row: dict) -> None:
         unsafe_allow_html=True,
     )
 
-    mostrar_botao_pagamento(user)
+    render_purchase_box(
+    user,
+    default_plan="mensal",
+)
 
 
 def render_premium_app() -> None:
