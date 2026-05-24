@@ -1,4 +1,5 @@
 import os
+import textwrap
 import re
 import base64
 import hashlib
@@ -47,6 +48,20 @@ from pagamento_mp import (
 # =====================================================
 # CONFIG
 # =====================================================
+
+MONTHLY_PLAN_DAYS = int(os.getenv("MONTHLY_PLAN_DAYS", "30"))
+MONTHLY_PLAN_LIMIT = int(os.getenv("MONTHLY_PLAN_LIMIT", "60"))
+
+# Mantém o checkout e o painel admin alinhados sem exigir mudança imediata no
+# arquivo de pagamento. Como PLAN_PRESETS é um dict mutável importado por
+# referência, a atualização abaixo também reflete em quem reutiliza o mesmo
+# objeto em memória.
+if isinstance(PLAN_PRESETS, dict) and "mensal" in PLAN_PRESETS and isinstance(PLAN_PRESETS["mensal"], dict):
+    PLAN_PRESETS["mensal"] = {
+        **PLAN_PRESETS["mensal"],
+        "days": MONTHLY_PLAN_DAYS,
+        "monthly_limit": MONTHLY_PLAN_LIMIT,
+    }
 
 st.set_page_config(
     page_title="Sistema de Orçamento Premium",
@@ -237,8 +252,7 @@ def render_purchase_box(
 
     cfg = PLAN_PRESETS[selected_plan]
 
-    st.markdown(
-        f"""
+    st.markdown(textwrap.dedent(f"""
         <div style="
             padding:1rem;
             border-radius:16px;
@@ -266,9 +280,7 @@ def render_purchase_box(
                 <b>{cfg['monthly_limit']} orçamentos</b>
             </p>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        """).strip(), unsafe_allow_html=True)
 
     mostrar_botao_pagamento(
         user,
@@ -737,40 +749,31 @@ def render_plan_preview() -> None:
     c1, c2, c3 = st.columns(3)
 
     with c1:
-        st.markdown(
-            """
+        st.markdown(textwrap.dedent("""
             <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
                 <h4 style="margin-top:0;">Teste</h4>
                 <p style="color:#cbd5e1;margin-bottom:.4rem;">7 dias ou 3 orçamentos</p>
                 <p style="color:#cbd5e1;margin:0;">Ideal para validar o app antes da assinatura.</p>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            """).strip(), unsafe_allow_html=True)
 
     with c2:
-        st.markdown(
-            """
+        st.markdown(textwrap.dedent("""
             <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
                 <h4 style="margin-top:0;">Mensal</h4>
-                <p style="color:#cbd5e1;margin-bottom:.4rem;">Uso contínuo com controle mensal</p>
-                <p style="color:#cbd5e1;margin:0;">Perfeito para quem trabalha todos os dias com orçamentos.</p>
+                <p style="color:#cbd5e1;margin-bottom:.4rem;">30 dias com até 60 orçamentos</p>
+                <p style="color:#cbd5e1;margin:0;">Ideal para quem emite orçamentos com frequência e precisa de mais folga que o teste.</p>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            """).strip(), unsafe_allow_html=True)
 
     with c3:
-        st.markdown(
-            """
+        st.markdown(textwrap.dedent("""
             <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
                 <h4 style="margin-top:0;">Premium</h4>
                 <p style="color:#cbd5e1;margin-bottom:.4rem;">Para alto volume</p>
                 <p style="color:#cbd5e1;margin:0;">Mais liberdade, mais previsibilidade e experiência completa.</p>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            """).strip(), unsafe_allow_html=True)
 
 
 # =====================================================
@@ -778,15 +781,12 @@ def render_plan_preview() -> None:
 # =====================================================
 
 def render_login() -> None:
-    st.markdown(
-        """
+    st.markdown(textwrap.dedent("""
         <div style="padding:2rem;background:#111827;border-radius:18px;color:white;margin-bottom:1.25rem;">
             <h1 style="margin:0;">Sistema de Orçamento <span style="color:#f6d365;">Premium</span></h1>
             <p style="margin-top:.5rem;color:#cbd5e1;">Entre para criar orçamentos, gerar PDF e enviar via WhatsApp.</p>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        """).strip(), unsafe_allow_html=True)
 
     auth_mode = st.radio(
         "Acesso",
@@ -826,14 +826,11 @@ def render_login() -> None:
                     st.error("Usuário ou senha incorretos.")
 
     with col2:
-        st.markdown(
-            """
+        st.markdown(textwrap.dedent("""
             <div style="padding:1rem;background:rgba(17,24,39,.8);border-radius:14px;border:1px solid rgba(255,255,255,.08);color:#cbd5e1;">
                 <b>Dica:</b> crie uma conta de teste para validar o fluxo e depois use o usuário premium.
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            """).strip(), unsafe_allow_html=True)
 
     st.stop()
 
@@ -848,42 +845,33 @@ def render_paywall() -> None:
     user_row = get_user(user) or {}
     plan_name = str(user_row.get("plan_name") or "teste").lower()
 
-    st.markdown(
-        """
+    st.markdown(textwrap.dedent("""
         <div style="padding:2rem;background:#0b1220;border-radius:22px;color:white;margin-bottom:1rem;">
             <h1 style="margin:0;">🔒 Acesso Premium</h1>
             <p style="margin-top:.75rem;color:#cbd5e1;">Seu acesso está bloqueado. Ative sua assinatura para continuar.</p>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        """).strip(), unsafe_allow_html=True)
 
     render_plan_preview()
 
-    st.markdown(
-        f"""
+    st.markdown(textwrap.dedent(f"""
         <div style="padding:1rem;background:rgba(17,24,39,.8);border-radius:14px;border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
             <b>Usuário atual:</b> {escape(user)}<br/>
             <b>Status:</b> {"Plano ativo" if access_ok else "Plano expirado ou não ativado"}<br/>
             <b>Plano:</b> {escape(str(user_row.get("plan_name") or "teste")).title()}<br/>
             <b>Limite mensal:</b> {int(user_row.get("monthly_limit") or 0)}
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        """).strip(), unsafe_allow_html=True)
 
     c1, c2 = st.columns([1, 1])
 
     with c1:
-        st.markdown(
-            """
+        st.markdown(textwrap.dedent("""
             <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.86);border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
                 <h4 style="margin-top:0;">Já possui um código?</h4>
                 <p style="color:#cbd5e1;">Digite o código de ativação para liberar seu plano imediatamente.</p>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            """).strip(), unsafe_allow_html=True)
 
         codigo = st.text_input(
             "Código de ativação",
@@ -909,15 +897,12 @@ def render_paywall() -> None:
                 st.error("Código inválido ou expirado.")
 
     with c2:
-        st.markdown(
-            """
+        st.markdown(textwrap.dedent("""
             <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.86);border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
                 <h4 style="margin-top:0;">Comprar agora</h4>
                 <p style="color:#cbd5e1;">Pagamento rápido para liberar acesso premium.</p>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            """).strip(), unsafe_allow_html=True)
 
         render_purchase_box(
             user,
@@ -925,14 +910,11 @@ def render_paywall() -> None:
         )
 
     if plan_name == "teste" and not usuario_eh_admin(user):
-        st.markdown(
-            """
+        st.markdown(textwrap.dedent("""
             <div style="padding:1rem;border-radius:16px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.25);color:white;margin-top:1rem;">
                 Seu plano de teste já está liberado. Quando quiser ampliar os limites, use a opção de compra acima.
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+            """).strip(), unsafe_allow_html=True)
 
     st.stop()
 
@@ -1230,12 +1212,12 @@ def render_admin_panel() -> None:
 
         with action_cols[0]:
             if st.button("Ativar mensal 30 dias", use_container_width=True):
-                if ativar_plano(selected_user, dias=30, monthly_limit=30, plan_name="mensal"):
+                if ativar_plano(selected_user, dias=MONTHLY_PLAN_DAYS, monthly_limit=MONTHLY_PLAN_LIMIT, plan_name="mensal"):
                     log_admin_activity(
                         st.session_state.user,
                         "ativar_plano_mensal",
                         selected_user,
-                        f"old_plan={old_row.get('plan_name')} old_limit={old_row.get('monthly_limit')} -> new_plan=mensal limit=30",
+                        f"old_plan={old_row.get('plan_name')} old_limit={old_row.get('monthly_limit')} -> new_plan=mensal limit={MONTHLY_PLAN_LIMIT}",
                     )
                     st.success(f"Plano mensal ativado para {selected_user}.")
                     st.rerun()
@@ -1307,20 +1289,17 @@ def render_upgrade_banner(user: str, user_row: dict) -> None:
     if premium != 1 or plan_name != "teste":
         return
 
-    st.markdown(
-        """
+    st.markdown(textwrap.dedent("""
         <div style="padding:1rem 1.25rem;background:linear-gradient(135deg, rgba(59,130,246,.16), rgba(17,24,39,.96));border-radius:18px;border:1px solid rgba(59,130,246,.25);color:white;margin-bottom:1rem;">
             <h4 style="margin:0 0 .35rem 0;">Seu plano de teste está ativo</h4>
             <p style="margin:0;color:#dbeafe;">Use os 3 orçamentos de teste para validar o fluxo. Para continuar sem limites, faça upgrade abaixo.</p>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        """).strip(), unsafe_allow_html=True)
 
     render_purchase_box(
-    user,
-    default_plan="mensal",
-)
+        user,
+        default_plan="mensal",
+    )
 
 
 def render_premium_app() -> None:
@@ -1328,15 +1307,12 @@ def render_premium_app() -> None:
     user_row = get_user(user) or {}
     admin_access = usuario_eh_admin(user)
 
-    st.markdown(
-        """
+    st.markdown(textwrap.dedent("""
         <div style="padding:2rem;background:linear-gradient(135deg,#111827,#050816);border-radius:22px;color:white;margin-bottom:1.25rem;">
             <h1 style="margin:0;">Sistema de Orçamento <span style="color:#f6d365;">Premium</span></h1>
             <p style="margin-top:.5rem;color:#cbd5e1;">Plataforma completa para criar orçamentos, exportar PDF e compartilhar via WhatsApp.</p>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        """).strip(), unsafe_allow_html=True)
 
     top_left, top_right = st.columns([4, 1])
 
@@ -1435,14 +1411,11 @@ def render_premium_app() -> None:
 
             subtotal, total = calcular_total(st.session_state.services, desconto, taxa_extra)
 
-            st.markdown(
-                f"""
+            st.markdown(textwrap.dedent(f"""
                 <div style="padding:1rem;border-radius:18px;background:linear-gradient(90deg, rgba(251,191,36,.16), rgba(17,24,39,.95));border:1px solid rgba(251,191,36,.35);font-size:1.2rem;font-weight:800;">
                     TOTAL FINAL: {format_brl(total)}
                 </div>
-                """,
-                unsafe_allow_html=True,
-            )
+                """).strip(), unsafe_allow_html=True)
             st.caption(f"Subtotal: {format_brl(subtotal)}")
 
             allowed = pode_criar_orcamento(user)

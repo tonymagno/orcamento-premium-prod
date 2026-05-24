@@ -7,6 +7,9 @@ import mercadopago
 import streamlit as st
 
 
+MONTHLY_PLAN_DAYS = int(os.getenv("MONTHLY_PLAN_DAYS", "30"))
+MONTHLY_PLAN_LIMIT = int(os.getenv("MONTHLY_PLAN_LIMIT", "60"))
+
 PLAN_PRESETS = {
     "teste": {
         "label": "Teste",
@@ -17,8 +20,8 @@ PLAN_PRESETS = {
     "mensal": {
         "label": "Mensal",
         "amount": 29.90,
-        "days": 30,
-        "monthly_limit": 30,
+        "days": MONTHLY_PLAN_DAYS,
+        "monthly_limit": MONTHLY_PLAN_LIMIT,
     },
     "premium": {
         "label": "Premium",
