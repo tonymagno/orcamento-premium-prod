@@ -21,7 +21,7 @@ def garantir_colunas_assinatura() -> None:
     init_db()
 
 
-def ativar_plano(username: str, dias: int = 30, monthly_limit: int = 30, plan_name: str = "mensal", payment_id: str | None = None) -> bool:
+def ativar_plano(username: str, dias: int = 30, monthly_limit: int = DEFAULT_MONTHLY_PLAN_LIMIT, plan_name: str = "mensal", payment_id: str | None = None) -> bool:
     garantir_colunas_assinatura()
     return activate_plan(
         username=username,
