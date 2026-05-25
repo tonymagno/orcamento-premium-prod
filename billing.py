@@ -1,5 +1,3 @@
-from datetime import datetime, timedelta
-
 from db import (
     activate_plan,
     can_create_quote,
@@ -16,13 +14,34 @@ from db import (
     verify_plan_access,
 )
 
+# =====================================================
+# CONFIG PADRÃO
+# =====================================================
+
+DEFAULT_MONTHLY_LIMIT = 60
+DEFAULT_MONTHLY_DAYS = 30
+
+# =====================================================
+# HELPERS
+# =====================================================
 
 def garantir_colunas_assinatura() -> None:
     init_db()
 
+# =====================================================
+# PLANOS
+# =====================================================
 
-def ativar_plano(username: str, dias: int = 30, monthly_limit: int = DEFAULT_MONTHLY_PLAN_LIMIT, plan_name: str = "mensal", payment_id: str | None = None) -> bool:
+def ativar_plano(
+    username: str,
+    dias: int = DEFAULT_MONTHLY_DAYS,
+    monthly_limit: int = DEFAULT_MONTHLY_LIMIT,
+    plan_name: str = "mensal",
+    payment_id: str | None = None,
+) -> bool:
+
     garantir_colunas_assinatura()
+
     return activate_plan(
         username=username,
         plan_name=plan_name,
@@ -56,6 +75,9 @@ def registrar_orcamento_usado(username: str) -> bool:
     garantir_colunas_assinatura()
     return increment_quote_usage(username)
 
+# =====================================================
+# PAGAMENTOS
+# =====================================================
 
 def registrar_pagamento(
     username: str,
@@ -64,7 +86,9 @@ def registrar_pagamento(
     status: str,
     amount: float,
 ) -> bool:
+
     garantir_colunas_assinatura()
+
     return record_payment(
         username=username,
         plan_name=plan_name,
@@ -73,6 +97,22 @@ def registrar_pagamento(
         amount=amount,
     )
 
+
+def registrar_ultimo_pagamento(
+    username: str,
+    payment_id: str,
+) -> bool:
+
+    garantir_colunas_assinatura()
+
+    return set_last_payment_id(
+        username,
+        payment_id,
+    )
+
+# =====================================================
+# ADMIN
+# =====================================================
 
 def tornar_admin(username: str) -> bool:
     garantir_colunas_assinatura()
@@ -92,7 +132,9 @@ def definir_assinatura(
     monthly_limit: int,
     payment_id: str | None = None,
 ) -> bool:
+
     garantir_colunas_assinatura()
+
     return update_subscription(
         username=username,
         plan_name=plan_name,
@@ -101,11 +143,6 @@ def definir_assinatura(
         monthly_limit=monthly_limit,
         payment_id=payment_id,
     )
-
-
-def registrar_ultimo_pagamento(username: str, payment_id: str) -> bool:
-    garantir_colunas_assinatura()
-    return set_last_payment_id(username, payment_id)
 
 
 def painel_admin() -> dict:
