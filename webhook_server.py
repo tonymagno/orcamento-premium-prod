@@ -23,7 +23,7 @@ if not MP_ACCESS_TOKEN:
 
 DEFAULT_PLAN_NAME = (os.getenv("MP_PLAN_NAME", "mensal") or "mensal").strip().lower()
 DEFAULT_PLAN_DAYS = int(os.getenv("MP_PLAN_DAYS", "30"))
-DEFAULT_MONTHLY_LIMIT = int(os.getenv("MP_MONTHLY_LIMIT", "30"))
+DEFAULT_MONTHLY_LIMIT = int(os.getenv("MP_MONTHLY_LIMIT", "60"))
 DEFAULT_AMOUNT = float(os.getenv("MP_PLAN_PRICE", "29.90"))
 
 sdk = mercadopago.SDK(MP_ACCESS_TOKEN)

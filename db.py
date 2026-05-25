@@ -15,6 +15,8 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "446190").strip()
 ADMIN_PLAN_NAME = "premium"
 ADMIN_MONTHLY_LIMIT = 999999
 ADMIN_EXPIRES_DAYS = 3650  # cerca de 10 anos
+DEFAULT_TRIAL_LIMIT = 3
+DEFAULT_MONTHLY_PLAN_LIMIT = int(os.getenv("MONTHLY_PLAN_LIMIT", "60"))
 
 
 # =====================================================
@@ -207,7 +209,7 @@ def create_user(
     plan_name: str = "teste",
     premium: int = 1,
     plan_expires: Optional[str] = None,
-    monthly_limit: int = 3,
+    monthly_limit: int = DEFAULT_TRIAL_LIMIT,
 ) -> bool:
     username = (username or "").strip()
     password = (password or "").strip()
@@ -410,7 +412,7 @@ def activate_plan(
     username: str,
     plan_name: str = "mensal",
     days: int = 30,
-    monthly_limit: int = 30,
+    monthly_limit: int = DEFAULT_MONTHLY_PLAN_LIMIT,
     payment_id: Optional[str] = None,
 ) -> bool:
     expires = _future_iso(days)
@@ -968,7 +970,7 @@ def get_admin_summary() -> dict:
 # ALIASES DE COMPATIBILIDADE
 # =====================================================
 
-def ativar_plano(username: str, dias: int = 30, monthly_limit: int = 30, plan_name: str = "mensal", payment_id: Optional[str] = None) -> bool:
+def ativar_plano(username: str, dias: int = 30, monthly_limit: int = DEFAULT_MONTHLY_PLAN_LIMIT, plan_name: str = "mensal", payment_id: Optional[str] = None) -> bool:
     return activate_plan(
         username=username,
         plan_name=plan_name,
