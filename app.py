@@ -252,42 +252,52 @@ def render_purchase_box(
 
     cfg = PLAN_PRESETS[selected_plan]
 
-    st.markdown(textwrap.dedent(f"""
-        <div style="
-            padding:1rem;
-            border-radius:16px;
-            background:rgba(17,24,39,.88);
-            border:1px solid rgba(255,255,255,.08);
-            color:white;
-            margin-top:.5rem;
-        ">
-            <h4 style="margin:0;">
-                {cfg['label']}
-            </h4>
+    with st.container(border=True):
 
-            <p style="margin:.5rem 0;color:#cbd5e1;">
-                Valor:
-                <b>{format_brl(cfg['amount'])}</b>
-            </p>
+        st.subheader(cfg["label"])
 
-            <p style="margin:.5rem 0;color:#cbd5e1;">
-                Duração:
-                <b>{cfg['days']} dias</b>
-            </p>
+        c1, c2, c3 = st.columns(3)
 
-            <p style="margin:.5rem 0;color:#cbd5e1;">
-                Limite mensal:
-                <b>{cfg['monthly_limit']} orçamentos</b>
-            </p>
-        </div>
-        """).strip(), unsafe_allow_html=True)
+        with c1:
+            st.metric(
+                "Valor",
+                format_brl(cfg["amount"]),
+            )
+
+        with c2:
+            st.metric(
+                "Duração",
+                f"{cfg['days']} dias",
+            )
+
+        with c3:
+            st.metric(
+                "Limite mensal",
+                f"{cfg['monthly_limit']} orçamentos",
+            )
+
+        st.markdown("")
+
+        if selected_plan == "teste":
+            st.info(
+                "Plano ideal para testar o sistema antes da assinatura."
+            )
+
+        elif selected_plan == "mensal":
+            st.info(
+                "Plano recomendado para uso profissional recorrente."
+            )
+
+        elif selected_plan == "premium":
+            st.info(
+                "Plano com acesso praticamente ilimitado."
+            )
 
     mostrar_botao_pagamento(
         user,
         plan_name=selected_plan,
         amount=cfg["amount"],
     )
-
 
 def format_brl(value: float) -> str:
     try:
