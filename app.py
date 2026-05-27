@@ -13,6 +13,7 @@ from xml.sax.saxutils import escape
 
 import pandas as pd
 import streamlit as st
+from psycopg2.extras import RealDictCursor
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
@@ -29,9 +30,13 @@ from billing import (
 )
 from db import (
     create_user,
+    create_reset_token,
+    clear_reset_token,
     get_admin_summary,
+    get_connection,
     get_quotes,
     get_user,
+    get_user_by_reset_token,
     init_db,
     list_admin_activities,
     list_payments,
@@ -39,6 +44,8 @@ from db import (
     login_user,
     log_admin_activity,
     save_quote,
+    update_user_email,
+    update_user_password,
 )
 from pagamento_mp import (
     mostrar_botao_pagamento,
@@ -69,7 +76,7 @@ st.set_page_config(
     layout="wide",
 )
 
-APP_URL = os.getenv("APP_URL", "https://orcamento-premium-prod.onrender.com").strip()
+APP_URL = os.getenv("APP_URL", "https://orcamento-premium-prod.onrender.com").strip().rstrip("/")
 LOGO_PATH = os.getenv("LOGO_PATH", "").strip()
 QUOTE_VALIDITY_DAYS = int(os.getenv("QUOTE_VALIDITY_DAYS", "7"))
 VIP_CODE_SECRET = (
@@ -101,6 +108,7 @@ def init_state() -> None:
         "extra_fee": 0.0,
         "quote_notes": "",
         "clear_service_form": False,
+        "show_recovery": False,
     }
 
     for key, value in defaults.items():
@@ -133,6 +141,24 @@ def _clear_query_user() -> None:
         pass
 
 
+def _read_query_reset() -> str:
+    try:
+        value = st.query_params.get("reset")
+        if isinstance(value, (list, tuple)):
+            return str(value[0]).strip() if value else ""
+        return str(value).strip() if value else ""
+    except Exception:
+        return ""
+
+
+def _clear_query_reset() -> None:
+    try:
+        if "reset" in st.query_params:
+            del st.query_params["reset"]
+    except Exception:
+        pass
+
+
 init_state()
 
 query_user = _read_query_user()
@@ -145,6 +171,7 @@ if query_user and not st.session_state.logged:
 # =====================================================
 # HELPERS
 # =====================================================
+
 def _b64url_encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).decode("utf-8").rstrip("=")
 
@@ -152,6 +179,84 @@ def _b64url_encode(raw: bytes) -> str:
 def _b64url_decode(value: str) -> bytes:
     padding = "=" * (-len(value) % 4)
     return base64.urlsafe_b64decode(value + padding)
+
+
+def _get_user_email(username: str) -> str:
+    username = (username or "").strip()
+    if not username:
+        return ""
+
+    conn = None
+    cur = None
+    try:
+        conn = get_connection()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute(
+            """
+            SELECT email
+            FROM users
+            WHERE username = %s
+            LIMIT 1
+            """,
+            (username,),
+        )
+        row = cur.fetchone()
+        return str(row.get("email") or "").strip() if row else ""
+    except Exception:
+        return ""
+    finally:
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            conn.close()
+
+
+def _find_user_by_email(email: str) -> dict | None:
+    email = (email or "").strip().lower()
+    if not email:
+        return None
+
+    conn = None
+    cur = None
+    try:
+        conn = get_connection()
+        cur = conn.cursor(cursor_factory=RealDictCursor)
+        cur.execute(
+            """
+            SELECT
+                username, password, role, premium, plan_name, plan_expires,
+                monthly_limit, quotes_used_month, quotes_month_key,
+                last_payment_id, created_at, updated_at,
+                email, reset_token, reset_token_expires
+            FROM users
+            WHERE LOWER(email) = %s
+            LIMIT 1
+            """,
+            (email,),
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+    except Exception:
+        return None
+    finally:
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            conn.close()
+
+
+def _gerar_link_redefinicao(username: str) -> str:
+    username = (username or "").strip()
+    if not username:
+        return ""
+
+    token = secrets.token_urlsafe(32)
+    expires_at = (datetime.now() + timedelta(minutes=30)).isoformat(timespec="seconds")
+
+    if not create_reset_token(username, token, expires_at):
+        return ""
+
+    return f"{APP_URL}?reset={token}"
 
 
 def gerar_codigo_vip(
@@ -225,70 +330,6 @@ def validar_codigo_vip(codigo: str) -> dict | None:
         return None
 
 
-def render_purchase_box(
-    user: str,
-    default_plan: str = "mensal",
-) -> None:
-
-    st.markdown("### Comprar acesso")
-
-    plan_keys = list(PLAN_PRESETS.keys())
-
-    default_index = (
-        plan_keys.index(default_plan)
-        if default_plan in plan_keys
-        else 1
-    )
-
-    selected_plan = st.selectbox(
-        "Escolha o plano",
-        plan_keys,
-        index=default_index,
-        format_func=lambda p:
-            f"{PLAN_PRESETS[p]['label']} — "
-            f"{format_brl(PLAN_PRESETS[p]['amount'])}",
-        key=f"purchase_plan_{user}",
-    )
-
-    cfg = PLAN_PRESETS[selected_plan]
-
-    st.markdown(textwrap.dedent(f"""
-        <div style="
-            padding:1rem;
-            border-radius:16px;
-            background:rgba(17,24,39,.88);
-            border:1px solid rgba(255,255,255,.08);
-            color:white;
-            margin-top:.5rem;
-        ">
-            <h4 style="margin:0;">
-                {cfg['label']}
-            </h4>
-
-            <p style="margin:.5rem 0;color:#cbd5e1;">
-                Valor:
-                <b>{format_brl(cfg['amount'])}</b>
-            </p>
-
-            <p style="margin:.5rem 0;color:#cbd5e1;">
-                Duração:
-                <b>{cfg['days']} dias</b>
-            </p>
-
-            <p style="margin:.5rem 0;color:#cbd5e1;">
-                Limite mensal:
-                <b>{cfg['monthly_limit']} orçamentos</b>
-            </p>
-        </div>
-        """).strip(), unsafe_allow_html=True)
-
-    mostrar_botao_pagamento(
-        user,
-        plan_name=selected_plan,
-        amount=cfg["amount"],
-    )
-
-
 def format_brl(value: float) -> str:
     try:
         return f"R$ {float(value):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
@@ -350,7 +391,6 @@ def gerar_link_whatsapp(quote: dict) -> str:
     return f"https://wa.me/{numero}?text={url_quote(mensagem)}"
 
 
-
 def generate_pdf(quote_data):
     buffer = BytesIO()
     c = canvas.Canvas(buffer, pagesize=A4)
@@ -381,14 +421,6 @@ def generate_pdf(quote_data):
                 current = word
         lines.append(current)
         return lines
-
-    def draw_wrapped_text(text, x, y, max_width, font_name="Helvetica", font_size=10, leading=13, color=colors.white):
-        c.setFont(font_name, font_size)
-        c.setFillColor(color)
-        for line in wrap_text(text, font_name, font_size, max_width):
-            c.drawString(x, y, line)
-            y -= leading
-        return y
 
     def draw_centered_wrapped_text(text, center_x, top_y, max_width, font_name="Helvetica", font_size=10, leading=12, color=colors.white, max_lines=None):
         c.setFont(font_name, font_size)
@@ -743,37 +775,189 @@ def get_plan_label(user_row: dict | None) -> str:
     return plan_name.title()
 
 
+def _render_plan_card(
+    title: str,
+    subtitle: str,
+    description: str,
+    value_text: str,
+    days_text: str,
+    limit_text: str,
+) -> None:
+    with st.container(border=True):
+        st.subheader(title)
+        st.caption(subtitle)
+
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.metric("Valor", value_text)
+        with c2:
+            st.metric("Duração", days_text)
+        with c3:
+            st.metric("Limite mensal", limit_text)
+
+        st.write(description)
+
+
 def render_plan_preview() -> None:
     st.markdown("### Planos disponíveis")
 
     c1, c2, c3 = st.columns(3)
 
     with c1:
-        st.markdown(textwrap.dedent("""
-            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
-                <h4 style="margin-top:0;">Teste</h4>
-                <p style="color:#cbd5e1;margin-bottom:.4rem;">7 dias ou 3 orçamentos</p>
-                <p style="color:#cbd5e1;margin:0;">Ideal para validar o app antes da assinatura.</p>
-            </div>
-            """).strip(), unsafe_allow_html=True)
+        _render_plan_card(
+            title=PLAN_PRESETS["teste"]["label"],
+            subtitle="Plano de validação",
+            description="Ideal para testar o app antes da assinatura.",
+            value_text=format_brl(PLAN_PRESETS["teste"]["amount"]),
+            days_text=f"{PLAN_PRESETS['teste']['days']} dias",
+            limit_text=f"{PLAN_PRESETS['teste']['monthly_limit']} orçamentos",
+        )
 
     with c2:
-        st.markdown(textwrap.dedent("""
-            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
-                <h4 style="margin-top:0;">Mensal</h4>
-                <p style="color:#cbd5e1;margin-bottom:.4rem;">30 dias com até 60 orçamentos</p>
-                <p style="color:#cbd5e1;margin:0;">Ideal para quem emite orçamentos com frequência e precisa de mais folga que o teste.</p>
-            </div>
-            """).strip(), unsafe_allow_html=True)
+        _render_plan_card(
+            title=PLAN_PRESETS["mensal"]["label"],
+            subtitle="Uso recorrente",
+            description="Perfeito para quem emite orçamentos com frequência.",
+            value_text=format_brl(PLAN_PRESETS["mensal"]["amount"]),
+            days_text=f"{PLAN_PRESETS['mensal']['days']} dias",
+            limit_text=f"{PLAN_PRESETS['mensal']['monthly_limit']} orçamentos",
+        )
 
     with c3:
-        st.markdown(textwrap.dedent("""
-            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.08);color:white;height:100%;">
-                <h4 style="margin-top:0;">Premium</h4>
-                <p style="color:#cbd5e1;margin-bottom:.4rem;">Para alto volume</p>
-                <p style="color:#cbd5e1;margin:0;">Mais liberdade, mais previsibilidade e experiência completa.</p>
-            </div>
-            """).strip(), unsafe_allow_html=True)
+        _render_plan_card(
+            title=PLAN_PRESETS["premium"]["label"],
+            subtitle="Alto volume",
+            description="Mais liberdade, mais previsibilidade e experiência completa.",
+            value_text=format_brl(PLAN_PRESETS["premium"]["amount"]),
+            days_text=f"{PLAN_PRESETS['premium']['days']} dias",
+            limit_text=f"{PLAN_PRESETS['premium']['monthly_limit']} orçamentos",
+        )
+
+
+# =====================================================
+# RESET / SEGURANÇA
+# =====================================================
+
+def render_reset_password_page(reset_token: str) -> None:
+    reset_token = (reset_token or "").strip()
+
+    if not reset_token:
+        return
+
+    user_row = get_user_by_reset_token(reset_token)
+
+    st.markdown(
+        textwrap.dedent("""
+        <div style="padding:2rem;background:#111827;border-radius:18px;color:white;margin-bottom:1.25rem;">
+            <h1 style="margin:0;">Redefinir senha</h1>
+            <p style="margin-top:.5rem;color:#cbd5e1;">Crie uma nova senha para continuar acessando sua conta.</p>
+        </div>
+        """).strip(),
+        unsafe_allow_html=True,
+    )
+
+    if not user_row:
+        st.error("Link inválido ou token não encontrado.")
+        if st.button("Voltar ao login", use_container_width=True):
+            _clear_query_reset()
+            st.rerun()
+        st.stop()
+
+    expires_raw = str(user_row.get("reset_token_expires") or "").strip()
+    try:
+        expires_at = datetime.fromisoformat(expires_raw)
+    except Exception:
+        expires_at = None
+
+    if not expires_at or datetime.now() > expires_at:
+        clear_reset_token(str(user_row.get("username") or "").strip())
+        st.error("Este link expirou. Gere um novo link de redefinição.")
+        if st.button("Voltar ao login", use_container_width=True):
+            _clear_query_reset()
+            st.rerun()
+        st.stop()
+
+    st.info(f"Conta: {user_row.get('username')}")
+
+    with st.container(border=True):
+        with st.form("reset_password_form", clear_on_submit=False):
+            new_password = st.text_input("Nova senha", type="password", placeholder="Digite a nova senha")
+            confirm_password = st.text_input("Confirmar nova senha", type="password", placeholder="Repita a nova senha")
+            submitted = st.form_submit_button("Salvar nova senha", use_container_width=True)
+
+        if submitted:
+            if not new_password.strip() or not confirm_password.strip():
+                st.error("Preencha a nova senha e a confirmação.")
+            elif new_password != confirm_password:
+                st.error("As senhas não conferem.")
+            elif len(new_password.strip()) < 4:
+                st.error("A senha deve ter pelo menos 4 caracteres.")
+            else:
+                username = str(user_row.get("username") or "").strip()
+                if update_user_password(username, new_password.strip()):
+                    clear_reset_token(username)
+                    _clear_query_reset()
+                    st.success("Senha atualizada com sucesso. Faça login novamente.")
+                    st.session_state.logged = False
+                    st.session_state.user = ""
+                    st.session_state.payment_url = ""
+                    st.rerun()
+                else:
+                    st.error("Não foi possível atualizar a senha.")
+
+    st.stop()
+
+
+def render_account_security_panel() -> None:
+    if not st.session_state.logged:
+        return
+
+    username = st.session_state.user
+    current_email = _get_user_email(username)
+
+    st.subheader("Conta e segurança")
+
+    with st.container(border=True):
+        c1, c2 = st.columns(2)
+
+        with c1:
+            st.markdown("#### Atualizar e-mail")
+            new_email = st.text_input(
+                "E-mail",
+                value=current_email,
+                placeholder="Digite seu e-mail",
+                key="security_new_email",
+            )
+            if st.button("Salvar e-mail", use_container_width=True):
+                if not new_email.strip():
+                    st.error("Informe um e-mail válido.")
+                elif update_user_email(username, new_email.strip()):
+                    st.success("E-mail atualizado com sucesso.")
+                else:
+                    st.error("Não foi possível atualizar o e-mail.")
+
+        with c2:
+            st.markdown("#### Trocar senha")
+            with st.form("change_password_form", clear_on_submit=False):
+                current_password = st.text_input("Senha atual", type="password", key="security_current_password")
+                new_password = st.text_input("Nova senha", type="password", key="security_new_password")
+                confirm_password = st.text_input("Confirmar nova senha", type="password", key="security_confirm_password")
+                submitted = st.form_submit_button("Trocar senha", use_container_width=True)
+
+            if submitted:
+                if not current_password.strip() or not new_password.strip() or not confirm_password.strip():
+                    st.error("Preencha a senha atual, a nova senha e a confirmação.")
+                elif new_password != confirm_password:
+                    st.error("As senhas novas não conferem.")
+                elif login_user(username, current_password.strip()) is None:
+                    st.error("Senha atual incorreta.")
+                elif len(new_password.strip()) < 4:
+                    st.error("A nova senha deve ter pelo menos 4 caracteres.")
+                else:
+                    if update_user_password(username, new_password.strip()):
+                        st.success("Senha alterada com sucesso.")
+                    else:
+                        st.error("Não foi possível alterar a senha.")
 
 
 # =====================================================
@@ -781,12 +965,15 @@ def render_plan_preview() -> None:
 # =====================================================
 
 def render_login() -> None:
-    st.markdown(textwrap.dedent("""
+    st.markdown(
+        textwrap.dedent("""
         <div style="padding:2rem;background:#111827;border-radius:18px;color:white;margin-bottom:1.25rem;">
             <h1 style="margin:0;">Sistema de Orçamento <span style="color:#f6d365;">Premium</span></h1>
             <p style="margin-top:.5rem;color:#cbd5e1;">Entre para criar orçamentos, gerar PDF e enviar via WhatsApp.</p>
         </div>
-        """).strip(), unsafe_allow_html=True)
+        """).strip(),
+        unsafe_allow_html=True,
+    )
 
     auth_mode = st.radio(
         "Acesso",
@@ -795,23 +982,47 @@ def render_login() -> None:
         key="auth_mode_radio",
     )
 
-    username = st.text_input("Usuário", placeholder="Digite seu usuário", key="login_username")
-    password = st.text_input("Senha", type="password", placeholder="Digite sua senha", key="login_password")
+    if auth_mode == "Cadastrar":
+        st.caption("Cadastro com e-mail para suporte, recuperação e segurança da conta.")
 
-    col1, col2 = st.columns(2)
+        username = st.text_input("Usuário", placeholder="Digite seu usuário", key="register_username")
+        email = st.text_input("E-mail", placeholder="Digite seu e-mail", key="register_email")
+        password = st.text_input("Senha", type="password", placeholder="Digite sua senha", key="register_password")
 
-    with col1:
-        if auth_mode == "Cadastrar":
+        col1, col2 = st.columns(2)
+
+        with col1:
             if st.button("Criar conta", use_container_width=True):
-                if not username.strip() or not password.strip():
-                    st.error("Preencha usuário e senha.")
+                if not username.strip() or not email.strip() or not password.strip():
+                    st.error("Preencha usuário, e-mail e senha.")
                 else:
                     ok = create_user(username.strip(), password.strip())
                     if ok:
-                        st.success("Conta criada com sucesso.")
+                        email_ok = update_user_email(username.strip(), email.strip())
+                        if email_ok:
+                            st.success("Conta criada com sucesso.")
+                        else:
+                            st.warning("Conta criada, mas o e-mail não pôde ser salvo.")
                     else:
                         st.error("Usuário já existe ou houve erro.")
-        else:
+
+        with col2:
+            st.markdown(
+                textwrap.dedent("""
+                <div style="padding:1rem;background:rgba(17,24,39,.8);border-radius:14px;border:1px solid rgba(255,255,255,.08);color:#cbd5e1;">
+                    <b>Dica:</b> use um e-mail válido para recuperar a senha depois.
+                </div>
+                """).strip(),
+                unsafe_allow_html=True,
+            )
+
+    else:
+        username = st.text_input("Usuário", placeholder="Digite seu usuário", key="login_username")
+        password = st.text_input("Senha", type="password", placeholder="Digite sua senha", key="login_password")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
             if st.button("Entrar", use_container_width=True):
                 user = login_user(username.strip(), password.strip())
                 if user:
@@ -825,12 +1036,45 @@ def render_login() -> None:
                 else:
                     st.error("Usuário ou senha incorretos.")
 
-    with col2:
-        st.markdown(textwrap.dedent("""
-            <div style="padding:1rem;background:rgba(17,24,39,.8);border-radius:14px;border:1px solid rgba(255,255,255,.08);color:#cbd5e1;">
-                <b>Dica:</b> crie uma conta de teste para validar o fluxo e depois use o usuário premium.
-            </div>
-            """).strip(), unsafe_allow_html=True)
+        with col2:
+            if st.button("Esqueci minha senha", use_container_width=True):
+                st.session_state.show_recovery = not st.session_state.show_recovery
+
+    if st.session_state.show_recovery and auth_mode == "Entrar":
+        st.divider()
+        st.subheader("Recuperar senha")
+
+        with st.container(border=True):
+            st.write("Digite seu e-mail cadastrado ou seu usuário para gerar o link de redefinição.")
+            recovery_email = st.text_input(
+                "E-mail cadastrado",
+                placeholder="Digite o e-mail da conta",
+                key="recovery_email",
+            )
+            recovery_username = st.text_input(
+                "Usuário cadastrado",
+                placeholder="Digite o usuário da conta",
+                key="recovery_username",
+            )
+
+            if st.button("Gerar link de redefinição", use_container_width=True):
+                target_user = None
+
+                if recovery_username.strip():
+                    target_user = get_user(recovery_username.strip())
+                elif recovery_email.strip():
+                    target_user = _find_user_by_email(recovery_email.strip())
+
+                if not target_user:
+                    st.error("Usuário ou e-mail não encontrado.")
+                else:
+                    reset_link = _gerar_link_redefinicao(str(target_user.get("username") or "").strip())
+                    if reset_link:
+                        st.success("Link de redefinição gerado com sucesso.")
+                        st.code(reset_link, language="text")
+                        st.link_button("Abrir link de redefinição", reset_link, use_container_width=True)
+                    else:
+                        st.error("Não foi possível gerar o link de redefinição.")
 
     st.stop()
 
@@ -839,39 +1083,91 @@ def render_login() -> None:
 # PAYWALL
 # =====================================================
 
+def render_purchase_box(
+    user: str,
+    default_plan: str = "mensal",
+) -> None:
+
+    st.markdown("### Comprar acesso")
+
+    plan_keys = list(PLAN_PRESETS.keys())
+
+    default_index = (
+        plan_keys.index(default_plan)
+        if default_plan in plan_keys
+        else 1
+    )
+
+    selected_plan = st.selectbox(
+        "Escolha o plano",
+        plan_keys,
+        index=default_index,
+        format_func=lambda p:
+            f"{PLAN_PRESETS[p]['label']} — "
+            f"{format_brl(PLAN_PRESETS[p]['amount'])}",
+        key=f"purchase_plan_{user}",
+    )
+
+    cfg = PLAN_PRESETS[selected_plan]
+
+    with st.container(border=True):
+        st.subheader(cfg["label"])
+
+        col1, col2, col3 = st.columns(3)
+
+        with col1:
+            st.metric("Valor", format_brl(cfg["amount"]))
+        with col2:
+            st.metric("Duração", f"{cfg['days']} dias")
+        with col3:
+            st.metric("Limite mensal", f"{cfg['monthly_limit']} orçamentos")
+
+        st.write("")
+
+        if selected_plan == "teste":
+            st.info("Plano ideal para testar o sistema.")
+        elif selected_plan == "mensal":
+            st.info("Plano recomendado para uso profissional.")
+        elif selected_plan == "premium":
+            st.info("Plano com acesso praticamente ilimitado.")
+
+    mostrar_botao_pagamento(
+        user,
+        plan_name=selected_plan,
+        amount=cfg["amount"],
+    )
+
+
 def render_paywall() -> None:
     user = st.session_state.user
     access_ok = verificar_acesso(user)
     user_row = get_user(user) or {}
     plan_name = str(user_row.get("plan_name") or "teste").lower()
 
-    st.markdown(textwrap.dedent("""
+    st.markdown(
+        textwrap.dedent("""
         <div style="padding:2rem;background:#0b1220;border-radius:22px;color:white;margin-bottom:1rem;">
             <h1 style="margin:0;">🔒 Acesso Premium</h1>
             <p style="margin-top:.75rem;color:#cbd5e1;">Seu acesso está bloqueado. Ative sua assinatura para continuar.</p>
         </div>
-        """).strip(), unsafe_allow_html=True)
+        """).strip(),
+        unsafe_allow_html=True,
+    )
 
     render_plan_preview()
 
-    st.markdown(textwrap.dedent(f"""
-        <div style="padding:1rem;background:rgba(17,24,39,.8);border-radius:14px;border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
-            <b>Usuário atual:</b> {escape(user)}<br/>
-            <b>Status:</b> {"Plano ativo" if access_ok else "Plano expirado ou não ativado"}<br/>
-            <b>Plano:</b> {escape(str(user_row.get("plan_name") or "teste")).title()}<br/>
-            <b>Limite mensal:</b> {int(user_row.get("monthly_limit") or 0)}
-        </div>
-        """).strip(), unsafe_allow_html=True)
+    with st.container(border=True):
+        st.write(f"**Usuário atual:** {escape(user)}")
+        st.write(f"**Status:** {'Plano ativo' if access_ok else 'Plano expirado ou não ativado'}")
+        st.write(f"**Plano:** {escape(str(user_row.get('plan_name') or 'teste')).title()}")
+        st.write(f"**Limite mensal:** {int(user_row.get('monthly_limit') or 0)}")
 
     c1, c2 = st.columns([1, 1])
 
     with c1:
-        st.markdown(textwrap.dedent("""
-            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.86);border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
-                <h4 style="margin-top:0;">Já possui um código?</h4>
-                <p style="color:#cbd5e1;">Digite o código de ativação para liberar seu plano imediatamente.</p>
-            </div>
-            """).strip(), unsafe_allow_html=True)
+        with st.container(border=True):
+            st.subheader("Já possui um código?")
+            st.write("Digite o código de ativação para liberar seu plano imediatamente.")
 
         codigo = st.text_input(
             "Código de ativação",
@@ -897,12 +1193,9 @@ def render_paywall() -> None:
                 st.error("Código inválido ou expirado.")
 
     with c2:
-        st.markdown(textwrap.dedent("""
-            <div style="padding:1rem;border-radius:16px;background:rgba(17,24,39,.86);border:1px solid rgba(255,255,255,.08);color:white;margin-top:1rem;">
-                <h4 style="margin-top:0;">Comprar agora</h4>
-                <p style="color:#cbd5e1;">Pagamento rápido para liberar acesso premium.</p>
-            </div>
-            """).strip(), unsafe_allow_html=True)
+        with st.container(border=True):
+            st.subheader("Comprar agora")
+            st.write("Pagamento rápido para liberar acesso premium.")
 
         render_purchase_box(
             user,
@@ -910,13 +1203,13 @@ def render_paywall() -> None:
         )
 
     if plan_name == "teste" and not usuario_eh_admin(user):
-        st.markdown(textwrap.dedent("""
-            <div style="padding:1rem;border-radius:16px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.25);color:white;margin-top:1rem;">
-                Seu plano de teste já está liberado. Quando quiser ampliar os limites, use a opção de compra acima.
-            </div>
-            """).strip(), unsafe_allow_html=True)
+        st.info(
+            "Seu plano de teste já está liberado. "
+            "Quando quiser ampliar os limites, use a opção de compra acima."
+        )
 
     st.stop()
+
 
 # =====================================================
 # APP PREMIUM
@@ -941,7 +1234,6 @@ def adicionar_servico() -> bool:
 
     solicitar_limpeza_formulario_servico()
     return True
-
 
 
 def render_admin_panel() -> None:
@@ -1119,7 +1411,6 @@ def render_admin_panel() -> None:
     vip_cols = st.columns([1.2, 1, 1, 1])
 
     with vip_cols[0]:
-
         vip_plan = st.selectbox(
             "Plano",
             list(PLAN_PRESETS.keys()),
@@ -1129,7 +1420,6 @@ def render_admin_panel() -> None:
     vip_cfg = PLAN_PRESETS[vip_plan]
 
     with vip_cols[1]:
-
         vip_days = st.number_input(
             "Dias",
             min_value=1,
@@ -1139,7 +1429,6 @@ def render_admin_panel() -> None:
         )
 
     with vip_cols[2]:
-
         vip_limit = st.number_input(
             "Limite mensal",
             min_value=1,
@@ -1149,7 +1438,6 @@ def render_admin_panel() -> None:
         )
 
     with vip_cols[3]:
-
         vip_validity = st.number_input(
             "Validade (min)",
             min_value=5,
@@ -1158,47 +1446,29 @@ def render_admin_panel() -> None:
             key="vip_admin_validity",
         )
 
-    if st.button(
-        "Gerar código VIP",
-        use_container_width=True,
-    ):
-
-        st.session_state[
-            "generated_vip_code"
-        ] = gerar_codigo_vip(
+    if st.button("Gerar código VIP", use_container_width=True):
+        st.session_state["generated_vip_code"] = gerar_codigo_vip(
             vip_plan,
             int(vip_days),
             int(vip_limit),
             int(vip_validity),
         )
 
-        st.session_state[
-            "generated_vip_meta"
-        ] = {
+        st.session_state["generated_vip_meta"] = {
             "plan_name": vip_plan,
             "days": int(vip_days),
             "monthly_limit": int(vip_limit),
         }
 
-    if st.session_state.get(
-        "generated_vip_code"
-    ):
-
+    if st.session_state.get("generated_vip_code"):
         st.code(
-            st.session_state[
-                "generated_vip_code"
-            ],
+            st.session_state["generated_vip_code"],
             language="text",
         )
 
-        meta = st.session_state.get(
-            "generated_vip_meta",
-            {},
-        )
-
+        meta = st.session_state.get("generated_vip_meta", {})
         st.caption(
-            f"Plano: "
-            f"{str(meta.get('plan_name', '')).title()} • "
+            f"Plano: {str(meta.get('plan_name', '')).title()} • "
             f"Dias: {meta.get('days')} • "
             f"Limite: {meta.get('monthly_limit')}"
         )
@@ -1289,12 +1559,9 @@ def render_upgrade_banner(user: str, user_row: dict) -> None:
     if premium != 1 or plan_name != "teste":
         return
 
-    st.markdown(textwrap.dedent("""
-        <div style="padding:1rem 1.25rem;background:linear-gradient(135deg, rgba(59,130,246,.16), rgba(17,24,39,.96));border-radius:18px;border:1px solid rgba(59,130,246,.25);color:white;margin-bottom:1rem;">
-            <h4 style="margin:0 0 .35rem 0;">Seu plano de teste está ativo</h4>
-            <p style="margin:0;color:#dbeafe;">Use os 3 orçamentos de teste para validar o fluxo. Para continuar sem limites, faça upgrade abaixo.</p>
-        </div>
-        """).strip(), unsafe_allow_html=True)
+    with st.container(border=True):
+        st.subheader("Seu plano de teste está ativo")
+        st.write("Use os 3 orçamentos de teste para validar o fluxo. Para continuar sem limites, faça upgrade abaixo.")
 
     render_purchase_box(
         user,
@@ -1329,6 +1596,9 @@ def render_premium_app() -> None:
             st.rerun()
 
     render_upgrade_banner(user, user_row)
+
+    with st.expander("Conta e segurança", expanded=False):
+        render_account_security_panel()
 
     if admin_access:
         tab_orc, tab_admin = st.tabs(["Orçamento", "Admin"])
@@ -1508,6 +1778,10 @@ def render_premium_app() -> None:
 # =====================================================
 
 def main() -> None:
+    reset_token = _read_query_reset()
+    if reset_token:
+        render_reset_password_page(reset_token)
+
     if not st.session_state.logged:
         render_login()
 
