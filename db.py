@@ -171,9 +171,6 @@ def init_db() -> None:
     _ensure_column(cur, "users", "last_payment_id", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(cur, "users", "created_at", "TEXT NOT NULL DEFAULT ''")
     _ensure_column(cur, "users", "updated_at", "TEXT NOT NULL DEFAULT ''")
-    _ensure_column(cur, "users", "email", "TEXT NOT NULL DEFAULT ''")
-    _ensure_column(cur, "users", "reset_token", "TEXT NOT NULL DEFAULT ''")
-    _ensure_column(cur, "users", "reset_token_expires", "TEXT NOT NULL DEFAULT ''")
 
     # Estrutura de quotes mais completa, sem quebrar o uso atual
     _ensure_column(cur, "quotes", "business_name", "TEXT NOT NULL DEFAULT ''")
@@ -269,11 +266,10 @@ def login_user(username: str, password: str):
         SELECT
             username, password, role, premium, plan_name, plan_expires,
             monthly_limit, quotes_used_month, quotes_month_key,
-            last_payment_id, created_at, updated_at,
-            email, reset_token, reset_token_expires
-            FROM users
-            WHERE username = %s AND password = %s
-            """,
+            last_payment_id, created_at, updated_at
+        FROM users
+        WHERE username = %s AND password = %s
+        """,
         ((username or "").strip(), (password or "").strip()),
     )
 
@@ -1006,192 +1002,3 @@ def resetar_uso_mensal(username: str) -> bool:
 
 def incrementar_uso_orcamento(username: str) -> bool:
     return increment_quote_usage(username)
-# =====================================================
-# SEGURANÇA / SENHA
-# =====================================================
-
-def update_user_password(
-    username: str,
-    new_password: str,
-) -> bool:
-
-    username = (username or "").strip()
-    new_password = (new_password or "").strip()
-
-    if not username or not new_password:
-        return False
-
-    init_db()
-
-    conn = get_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        UPDATE users
-        SET password = %s,
-            updated_at = %s
-        WHERE username = %s
-        """,
-        (
-            new_password,
-            _now_iso(),
-            username,
-        ),
-    )
-
-    conn.commit()
-
-    affected = cur.rowcount
-
-    cur.close()
-    conn.close()
-
-    return affected > 0
-
-
-def update_user_email(
-    username: str,
-    email: str,
-) -> bool:
-
-    username = (username or "").strip()
-    email = (email or "").strip().lower()
-
-    if not username:
-        return False
-
-    init_db()
-
-    conn = get_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        UPDATE users
-        SET email = %s,
-            updated_at = %s
-        WHERE username = %s
-        """,
-        (
-            email,
-            _now_iso(),
-            username,
-        ),
-    )
-
-    conn.commit()
-
-    affected = cur.rowcount
-
-    cur.close()
-    conn.close()
-
-    return affected > 0
-
-
-def create_reset_token(
-    username: str,
-    token: str,
-    expires_at: str,
-) -> bool:
-
-    username = (username or "").strip()
-
-    if not username or not token:
-        return False
-
-    init_db()
-
-    conn = get_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        UPDATE users
-        SET reset_token = %s,
-            reset_token_expires = %s,
-            updated_at = %s
-        WHERE username = %s
-        """,
-        (
-            token,
-            expires_at,
-            _now_iso(),
-            username,
-        ),
-    )
-
-    conn.commit()
-
-    affected = cur.rowcount
-
-    cur.close()
-    conn.close()
-
-    return affected > 0
-
-
-def get_user_by_reset_token(token: str):
-
-    token = (token or "").strip()
-
-    if not token:
-        return None
-
-    init_db()
-
-    conn = get_connection()
-    cur = conn.cursor(cursor_factory=RealDictCursor)
-
-    cur.execute(
-        """
-        SELECT *
-        FROM users
-        WHERE reset_token = %s
-        """,
-        (token,),
-    )
-
-    row = cur.fetchone()
-
-    cur.close()
-    conn.close()
-
-    return dict(row) if row else None
-
-
-def clear_reset_token(username: str) -> bool:
-
-    username = (username or "").strip()
-
-    if not username:
-        return False
-
-    init_db()
-
-    conn = get_connection()
-    cur = conn.cursor()
-
-    cur.execute(
-        """
-        UPDATE users
-        SET reset_token = '',
-            reset_token_expires = '',
-            updated_at = %s
-        WHERE username = %s
-        """,
-        (
-            _now_iso(),
-            username,
-        ),
-    )
-
-    conn.commit()
-
-    affected = cur.rowcount
-
-    cur.close()
-    conn.close()
-
-    return affected > 0
