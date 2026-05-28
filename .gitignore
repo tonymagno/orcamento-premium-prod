@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+
+# Banco local
+database.db
+
+# Streamlit
+.streamlit/
+
+# Ambiente virtual
+venv/
+.venv/
+
+# VSCode
+.vscode/
+
+# Windows
+desktop.ini
+
+# Secrets
+*.env
+*.txt
