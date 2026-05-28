@@ -4,7 +4,7 @@
   <img src="https://img.shields.io/badge/Status-In%20Development-70A5FD?style=for-the-badge" alt="Status">
   <img src="https://img.shields.io/badge/Type-SaaS%20Web%20App-111827?style=for-the-badge" alt="Type">
   <img src="https://img.shields.io/badge/Focus-Productivity%20%26%20Automation-10B981?style=for-the-badge" alt="Focus">
-  <img src="https://img.shields.io/badge/Stack-Full%20Stack-8B5CF6?style=for-the-badge" alt="Stack">
+  <img src="https://img.shields.io/badge/Scope-Business%20Oriented-8B5CF6?style=for-the-badge" alt="Scope">
 </p>
 
 <p align="center">
@@ -70,20 +70,26 @@ O **Orçamento Premium** foi desenhado para reduzir fricção operacional e cria
 
 ## Tech Stack
 
+<p align="center">
+  <img src="https://skillicons.dev/icons?i=html,css,javascript,react,python,nodejs,postgres,mongodb,git,github,vscode,linux,postman,figma" />
+</p>
+
 ### Front-end
 - HTML5
 - CSS3
 - JavaScript
-- React, se aplicável
+- React
 
 ### Back-end
-- Python ou Node.js
+- Python
+- Node.js
 - API REST
 - regras de negócio
 - autenticação de usuários
 
 ### Database
-- PostgreSQL ou MongoDB
+- PostgreSQL
+- MongoDB
 
 ### Tools
 - Git
@@ -111,9 +117,9 @@ O projeto foi pensado com foco em:
 ## Screenshots
 
 <p align="center">
-  <img src="./assets/screenshots/home.png" alt="Home screen" width="30%">
-  <img src="./assets/screenshots/dashboard.png" alt="Dashboard" width="30%">
-  <img src="./assets/screenshots/orcamento.png" alt="Quotation screen" width="30%">
+  <img src="./assets/screenshots/home.png" alt="Home screen" width="31%">
+  <img src="./assets/screenshots/dashboard.png" alt="Dashboard" width="31%">
+  <img src="./assets/screenshots/orcamento.png" alt="Quotation screen" width="31%">
 </p>
 
 <p align="center">
