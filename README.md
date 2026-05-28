@@ -1,2 +1,148 @@
-# orcamento-premium-prod
-Orçamento app com assinatura
+<h1 align="center">Orçamento Premium</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Status-In%20Development-70A5FD?style=for-the-badge" alt="Status">
+  <img src="https://img.shields.io/badge/Type-SaaS%20Web%20App-111827?style=for-the-badge" alt="Type">
+  <img src="https://img.shields.io/badge/Focus-Productivity%20%26%20Automation-10B981?style=for-the-badge" alt="Focus">
+  <img src="https://img.shields.io/badge/Stack-Full%20Stack-8B5CF6?style=for-the-badge" alt="Stack">
+</p>
+
+<p align="center">
+  <strong>Plataforma SaaS para criação, organização e gestão inteligente de orçamentos.</strong>
+</p>
+
+<p align="center">
+  Uma solução pensada para transformar processos manuais em fluxos claros, rápidos e escaláveis.
+</p>
+
+---
+
+## Overview
+
+**Orçamento Premium** é um sistema web criado para profissionalizar a forma como orçamentos são montados, gerenciados e acompanhados.
+
+O projeto nasceu para resolver um problema real: muitas empresas ainda dependem de planilhas, mensagens soltas e processos repetitivos para lidar com propostas comerciais. Isso gera perda de tempo, baixa padronização e dificuldade de controle.
+
+Este projeto propõe uma experiência centralizada, moderna e organizada, com foco em produtividade, clareza e crescimento.
+
+---
+
+## Business Problem
+
+Empresas e profissionais autônomos frequentemente enfrentam:
+
+- retrabalho ao montar orçamentos;
+- baixa organização de propostas enviadas;
+- ausência de histórico centralizado;
+- dificuldade para acompanhar status;
+- falhas de padronização visual;
+- processo comercial lento e manual.
+
+O **Orçamento Premium** foi desenhado para reduzir fricção operacional e criar uma base real para um produto escalável.
+
+---
+
+## Key Goals
+
+- automatizar a criação de orçamentos;
+- centralizar dados de clientes e propostas;
+- facilitar a gestão de status;
+- melhorar a apresentação profissional;
+- preparar o projeto para evolução como SaaS;
+- reduzir esforço manual e aumentar eficiência.
+
+---
+
+## Core Features
+
+- cadastro e gerenciamento de clientes;
+- criação de orçamentos personalizados;
+- edição e atualização de propostas;
+- controle por status;
+- histórico de registros;
+- interface responsiva;
+- fluxo intuitivo;
+- base para autenticação e perfis;
+- estrutura pronta para novos módulos;
+- possibilidade de exportação e integrações futuras.
+
+---
+
+## Tech Stack
+
+### Front-end
+- HTML5
+- CSS3
+- JavaScript
+- React, se aplicável
+
+### Back-end
+- Python ou Node.js
+- API REST
+- regras de negócio
+- autenticação de usuários
+
+### Database
+- PostgreSQL ou MongoDB
+
+### Tools
+- Git
+- GitHub
+- VS Code
+- Linux
+- Postman
+- Figma
+
+---
+
+## Architecture Highlights
+
+O projeto foi pensado com foco em:
+
+- separação de responsabilidades;
+- legibilidade de código;
+- escalabilidade;
+- manutenção simplificada;
+- evolução por módulos;
+- base sólida para produto real.
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="./assets/screenshots/home.png" alt="Home screen" width="30%">
+  <img src="./assets/screenshots/dashboard.png" alt="Dashboard" width="30%">
+  <img src="./assets/screenshots/orcamento.png" alt="Quotation screen" width="30%">
+</p>
+
+<p align="center">
+  <em>Substitua as imagens acima por capturas reais do projeto em execução.</em>
+</p>
+
+### Recommended screenshot set
+- Landing page / Home
+- Dashboard administrativo
+- Tela de criação de orçamento
+- Lista de propostas
+- Detalhe de orçamento
+- Tela de login ou cadastro
+
+---
+
+## Project Structure
+
+```bash
+orcamento-premium/
+├── src/
+├── public/
+├── assets/
+│   └── screenshots/
+├── components/
+├── pages/
+├── services/
+├── utils/
+├── styles/
+├── tests/
+├── README.md
+└── package.json
