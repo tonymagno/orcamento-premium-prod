@@ -152,3 +152,38 @@ orcamento-premium/
 ├── tests/
 ├── README.md
 └── package.json
+```
+
+---
+
+## Deploy e URL pública
+
+O projeto não fica preso a um provedor específico: a URL pública é controlada pela variável de ambiente `APP_URL`.
+
+### URL padrão para testes
+
+Se `APP_URL` não estiver configurada, o app usa o domínio esperado da Vercel:
+
+```text
+https://orcamento-premium-prod.vercel.app
+```
+
+### Variáveis recomendadas
+
+```bash
+APP_URL=https://orcamento-premium-prod.vercel.app
+WEBHOOK_URL=https://orcamento-premium-prod.vercel.app/webhook
+MP_ACCESS_TOKEN=seu_token_mercado_pago
+DATABASE_URL=sua_url_postgres
+```
+
+### Observação sobre Vercel
+
+Este repositório agora inclui uma entrada Flask serverless para Vercel em `api/index.py`, com rotas para `/`, `/health`, `/webhook` e `/webhook/mercadopago`. A interface completa ainda é Streamlit, que depende de um processo Python web persistente; por isso, para migrar 100% da UI para Vercel, o caminho recomendado é:
+
+1. manter o banco externo, como PostgreSQL gerenciado;
+2. migrar a interface Streamlit para Next.js/React;
+3. manter os webhooks e rotas de pagamento nas APIs serverless já preparadas;
+4. configurar `APP_URL` e `WEBHOOK_URL` no painel da Vercel com o domínio real do projeto.
+
+Importante: `404 DEPLOYMENT_NOT_FOUND` na Vercel significa que o projeto ainda não foi publicado nesse domínio. Faça o deploy do repositório na Vercel e configure as variáveis acima para colocar o backend online.

@@ -1,17 +1,6 @@
-<<<<<<< HEAD
 flask
-psycopg2-binary
 mercadopago
-streamlit
-reportlab
-pandas
-openpyxl
-=======
-flask
 psycopg2-binary
-mercadopago
-streamlit
-reportlab
 pandas
-openpyxl
->>>>>>> 5fe7d92c583b7d119e422e0dbdddb65a990edbe4
+reportlab
+streamlit
